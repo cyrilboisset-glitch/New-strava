@@ -12,6 +12,7 @@ import { memeParcoursQue } from './parcours.js';
 import { toutesLesSorties } from './db.js';
 import { htmlChoixVelo } from './velos.js';
 import { familleSortie, estVirtuel, modeVirtuel, estWorkoutVirtuel } from './sortie.js';
+import { htmlBlocCourse } from './course-ui.js';
 import { nombre, km, duree, chrono, echapper, majuscule, fmtJourLong, fmtHeure, fmtDate as fmtDateLongue, htmlRepli, suivreReplis } from './format.js';
 import { creerVue3d, construireTrace, GCOL } from './vue3d.js';
 import { retirerCarte } from './carte-statique.js';
@@ -740,6 +741,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   <div class="couleurs-carte" id="couleurs-carte"${modeVue === '3d' ? ' hidden' : ''}></div>
   <div class="vue3d" id="vue3d"${modeVue === '3d' ? '' : ' hidden'}></div>` : ''}
   ${avecMuscles(familleSortie(s)) ? `<section class="carte bloc" id="bloc-muscles">${htmlBlocMuscles(s, htmlRepli, familleSortie(s).cle === 'musculation' && !Object.keys(nettoyerMuscles(s.muscles)).length)}</section>` : ''}
+  ${s.course ? htmlBlocCourse(s.course) : ''}
   ${blocChiffres(grilleChiffres(s, charge, pts, estimee), s, replisEtat.chiffres)}
   ${courbes.html ? blocCourbesRepliable(courbes, replisEtat.courbes) : ''}
   ${avecGps && !estWorkoutVirtuel(s) ? '<section class="carte bloc" id="bloc-segments-sortie"></section>' : ''}
@@ -756,6 +758,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
 
   installerRenommer(page, s, d, nbRecords, toast);
   installerReplisMemorises(page, replisEtat);
+  { const blocCourse = page.querySelector('#bloc-course'); if (blocCourse) suivreReplis(blocCourse); }
   let marqueur = null;
   if (avecGps) {
     const ctxCouleurs = { ftpW: profil.ftpW, fcMaxBpm: profil.fcMaxBpm };
