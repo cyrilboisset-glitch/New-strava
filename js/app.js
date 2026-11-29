@@ -22,7 +22,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.40.0 · fichier de course VCT';
+export const VERSION_APPLI = '0.39.13 · fichier de course VCT';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
