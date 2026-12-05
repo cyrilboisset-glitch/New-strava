@@ -703,6 +703,14 @@ async function texteToast(page) {
   await page.click('#btn-retour');
   await page.waitForSelector('#accueil:not([hidden])');
   verif('retour à la liste', !page.url().includes('#sortie'), page.url());
+  // Bandeau de rappel : des sorties, aucune sauvegarde -> « protéger mes données »
+  await page.waitForSelector('#bandeau-protection:not([hidden])');
+  verif('bandeau : données non protégées tant qu\'il n\'y a pas de sauvegarde', (await page.textContent('#bandeau-protection')).includes('Tes données ne sont que dans ce navigateur'), await page.textContent('#bandeau-protection'));
+  await page.waitForFunction(() => !document.documentElement.dataset.transition);
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: path.join(CAPTURES, 'bandeau-protection.png') });
+
 
   // Sortie sans trace : pas de carte ni de courbes
   await page.click('a.sortie:has-text("Home trainer sans capteur")');
@@ -1600,6 +1608,58 @@ async function texteToast(page) {
     const c = [...document.querySelectorAll('a.sortie')].slice(0, 3);
     return c[1].textContent.includes('Nom changé') && c[0].dataset.marque === 'm0' && c[2].dataset.marque === 'm2' && !c[1].dataset.marque;
   }));
+
+  // Sauvegarde automatique dans un dossier (faux dossier en mémoire) : écriture vérifiée, 3 gardées, retrouver
+  await page.evaluate(() => {
+    class FauxFichier {
+      constructor(nom) { this.kind = 'file'; this.name = nom; this.blob = new File([], nom); }
+      async createWritable() { const f = this; const morceaux = []; return { write: async (b) => { morceaux.push(b); }, close: async () => { f.blob = new File(morceaux, f.name); } }; }
+      async getFile() { return this.blob; }
+    }
+    class FauxDossier {
+      constructor() { this.kind = 'directory'; this.name = 'GOATout-test'; this.fichiers = new Map(); }
+      async queryPermission() { return 'granted'; }
+      async requestPermission() { return 'granted'; }
+      async getFileHandle(nom, o) { if (!this.fichiers.has(nom)) { if (!o?.create) throw new Error('absent'); this.fichiers.set(nom, new FauxFichier(nom)); } return this.fichiers.get(nom); }
+      async removeEntry(nom) { this.fichiers.delete(nom); }
+      async *entries() { for (const e of this.fichiers) yield e; }
+    }
+    const dossier = new FauxDossier();
+    for (const nom of ['goatout-sauvegarde-2026-01-01.zip', 'goatout-sauvegarde-2026-01-02.zip', 'goatout-sauvegarde-2026-01-03.zip']) dossier.fichiers.set(nom, Object.assign(new FauxFichier(nom), { blob: new Blob(['ancienne']) }));
+    dossier.fichiers.set('autre-fichier.txt', Object.assign(new FauxFichier('autre-fichier.txt'), { blob: new Blob(['pas touche']) }));
+    window.__fauxDossier = dossier;
+    window.showDirectoryPicker = async () => dossier;
+  });
+  await page.evaluate(() => { location.hash = '#profil'; });
+  await page.waitForSelector('#bloc-sauvegarde-auto [data-a="choisir"]');
+  await page.waitForFunction(() => document.querySelector('#bloc-sauvegarde-auto')?.textContent.includes('Aucun dossier choisi'), null, { timeout: 15000 });
+  verif('Profil : sauvegarde automatique, aucun dossier choisi (avertissement)', true);
+  await page.click('#bloc-sauvegarde-auto [data-a="choisir"]');
+  await page.waitForFunction(() => document.querySelector('#bloc-sauvegarde-auto')?.textContent.includes('sauvegarde automatique prête'), null, { timeout: 60000 });
+  const resultat = await page.evaluate(async () => {
+    const d = window.__fauxDossier;
+    const noms = [...d.fichiers.keys()].sort();
+    const recent = noms.filter((n) => /^goatout-sauvegarde-\d{4}-\d{2}-\d{2}\.zip$/.test(n)).at(-1);
+    const octets = new Uint8Array(await d.fichiers.get(recent).blob.arrayBuffer());
+    return { noms, taille: octets.length, zip: String.fromCharCode(octets[0], octets[1]) };
+  });
+  const aujourdhui = new Date().toISOString().slice(0, 10);
+  verif('sauvegarde écrite dans le dossier : zip daté du jour, non vide', resultat.noms.includes(`goatout-sauvegarde-${aujourdhui}.zip`) && resultat.taille > 100 && resultat.zip === 'PK', JSON.stringify(resultat));
+  verif('rotation : 3 sauvegardes gardées, la plus ancienne effacée, un autre fichier jamais touché',
+    resultat.noms.join(',') === ['autre-fichier.txt', 'goatout-sauvegarde-2026-01-02.zip', 'goatout-sauvegarde-2026-01-03.zip', `goatout-sauvegarde-${aujourdhui}.zip`].join(','), resultat.noms.join(','));
+  verif('Profil : dernière sauvegarde affichée', (await page.textContent('#bloc-sauvegarde-auto')).includes('Dernière sauvegarde :'));
+  await page.locator('#bloc-sauvegarde-auto').screenshot({ path: path.join(CAPTURES, 'sauvegarde-auto.png') });
+  await page.evaluate(() => { location.hash = ''; });
+  await page.waitForSelector('#accueil:not([hidden])');
+  verif('bandeau : disparu une fois les données sauvegardées', await page.isHidden('#bandeau-protection'));
+  // Retrouver : le zip le plus récent du dossier repart par l'import (tout y est déjà : rien de nouveau)
+  await page.evaluate(() => { location.hash = '#profil'; });
+  await page.waitForSelector('#bloc-sauvegarde-auto [data-a="retrouver"]');
+  await page.click('#bloc-sauvegarde-auto [data-a="retrouver"]');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Aucune nouvelle sortie'), null, { timeout: 60000 });
+  verif('retrouver ma sauvegarde : le zip du dossier est restauré (sorties déjà connues sautées)', (await page.textContent('#toast')).includes('Aucune nouvelle sortie'), await page.textContent('#toast'));
+  await page.evaluate(() => { location.hash = ''; });
+  await page.waitForSelector('#accueil:not([hidden])');
 
   // Activité saisie à la main, sans fichier : ajout, détail, modification, suppression
   await page.evaluate(() => { location.hash = ''; });

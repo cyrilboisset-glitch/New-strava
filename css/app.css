@@ -504,6 +504,11 @@ body.sous-page .barre { justify-content: flex-start; gap: 12px; }
 .pression { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ligne); }
 .pression-champs { display: grid; gap: 4px; margin-bottom: 8px; }
 .pression .temp-cases { margin-bottom: 6px; }
+.bandeau-protection { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 8px 0 10px; padding: 10px 12px; border: 1px solid var(--accent-trait); border-radius: 14px; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); font-size: 14px; }
+.bandeau-protection span { min-width: 0; }
+.bandeau-protection .btn { white-space: normal; }
+.alerte-sauvegarde { margin: 0 0 6px; color: var(--retard); font-weight: 600; }
+.ok-sauvegarde { margin: 0 0 6px; color: var(--avance); font-weight: 600; }
 .mode-virtuel { margin: 10px 0 4px; }
 .mode-virtuel .bloc-note { margin: 6px 0 0; }
 .etoile-virtuelle { margin-left: 2px; color: var(--or); font-size: 0.75em; }

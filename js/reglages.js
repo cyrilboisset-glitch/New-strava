@@ -5,6 +5,7 @@ import {
 } from './profil.js';
 import { afficherVelos } from './velos.js';
 import { creerSauvegarde, telecharger } from './sauvegarde.js';
+import { afficherSauvegardeAuto } from './sauvegarde-auto-ui.js';
 import { toutesLesSorties, lireReglage, protegerStockage } from './db.js';
 import { ZONES_PUISSANCE, JOURS_ESTIMATION_FTP } from './analyse.js';
 import { nombre, echapper, fmtDate, ilYA } from './format.js';
@@ -70,6 +71,8 @@ export async function afficherReglages(page, toast) {
   <button id="btn-enregistrer" class="btn principal large" type="button">Enregistrer les réglages</button>
 
   <section class="carte reglages" id="bloc-velos"></section>
+
+  <section class="carte reglages" id="bloc-sauvegarde-auto"></section>
 
   <section class="carte reglages" id="bloc-sauvegarde">
     <h2 class="bloc-titre">Sauvegarde</h2>
@@ -141,6 +144,7 @@ export async function afficherReglages(page, toast) {
     page.querySelector('#donnees').textContent += ` Place utilisée : environ ${nombre(mo, mo < 10 ? 1 : 0)} Mo.${persistant ? ' Stockage protégé : Chrome ne l\'effacera pas de lui-même.' : ' Stockage non protégé : Chrome peut effacer les données s\'il manque de place. Fais une sauvegarde de temps en temps (installer l\'appli aide à obtenir la protection).'}`;
   }).catch(() => {});
 
+  afficherSauvegardeAuto(page.querySelector('#bloc-sauvegarde-auto'), toast).catch((e) => console.warn('Sauvegarde auto', e));
   page.querySelector('#btn-restaurer').addEventListener('click', () => document.getElementById('champ-fichier').click());
   page.querySelector('#btn-sauvegarder').addEventListener('click', async (e) => {
     const bouton = e.currentTarget;
