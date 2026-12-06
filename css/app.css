@@ -1080,3 +1080,18 @@ body.carte-plein { overflow: hidden; }
 .accueil-accroche .accroche { font-size: 19px; line-height: 1.2; }
 .accueil-sous { margin: 2px 0 0; font-size: 14px; color: var(--texte-2); }
 .accueil-accroche + .objectifs-accueil { margin-top: 6px; }
+
+/* Course VCT (fichier de course du simulateur) */
+.course-parcours { margin: 0 0 8px; color: var(--texte-3); font-size: 14px; }
+.course-chiffres { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.course-chiffre { background: var(--carte-2, rgba(255,255,255,.05)); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; }
+.course-chiffre b { font-family: 'Barlow Condensed', sans-serif; font-size: 22px; font-weight: 700; }
+.course-chiffre span { font-size: 12px; color: var(--texte-3); }
+.course-titre { margin: 14px 0 4px; font-size: 15px; }
+.course-moi { margin: 4px 0 8px; font-size: 14px; color: var(--texte-3); }
+.tableau-defilant { overflow-x: auto; }
+.course-tab { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.course-tab th { font-size: 12px; font-weight: 500; color: var(--texte-3); text-align: left; padding: 4px 6px; }
+.course-tab td { padding: 5px 6px; border-top: 1px solid var(--ligne); white-space: nowrap; }
+.course-tab small { color: var(--texte-3); }
+.course-tab tr.moi td { font-weight: 700; color: var(--or, #f0cf73); }

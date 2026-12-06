@@ -8,8 +8,10 @@ import { lireGpx, lireTcx, resumerTrace } from './trace.js';
 import { degzip } from './fichier.js';
 import { NOM_INDEX, restaurerSauvegarde } from './sauvegarde.js';
 import { lireActivitesCsv, typeStrava, resumerSansTrace } from './strava.js';
+import { lireCourse, nomFichierCourse, sortieCorrespondante } from './course-vct.js';
 import { toutesLesSorties, sortieExiste, enregistrerSortie, completerSortie, lireReglage, ecrireReglage, protegerStockage } from './db.js';
 
+const CLE_COURSES_ATTENTE = 'coursesEnAttente'; // fichiers de course arrivés avant leur sortie (le .fit)
 const ECART_DOUBLON_MS = 60 * 1000; // même départ à 1 min près = même sortie
 let veloParDefaut = null; // id du vélo mis d'office sur les nouvelles sorties vélo
 const EXTENSIONS = /\.(fit|gpx|tcx)(\.gz)?$/i;
@@ -45,6 +47,32 @@ function memeDepart(connues, debut) {
   return connues.find((c) => Math.abs(c.debut - debut) < ECART_DOUBLON_MS);
 }
 
+
+/** Une course est lue puis rattachée à sa sortie ; sinon elle attend le .fit (réglage `coursesEnAttente`). */
+async function importerCourse(texte, bilan) {
+  const c = lireCourse(texte);
+  const s = sortieCorrespondante(c, await toutesLesSorties());
+  if (s) {
+    await completerSortie(s.id, () => ({ course: c }));
+    bilan.courses = (bilan.courses ?? 0) + 1;
+    return;
+  }
+  const attente = ((await lireReglage(CLE_COURSES_ATTENTE)) ?? []).filter((a) => a.debut !== c.debut);
+  attente.push(c);
+  await ecrireReglage(CLE_COURSES_ATTENTE, attente.slice(-10));
+  bilan.coursesEnAttente = (bilan.coursesEnAttente ?? 0) + 1;
+}
+
+/** Après l'import d'une sortie : un fichier de course déjà reçu pour ce départ lui est rattaché. */
+async function rattacherCoursesEnAttente(resume, bilan) {
+  const attente = (await lireReglage(CLE_COURSES_ATTENTE)) ?? [];
+  const c = attente.find((a) => sortieCorrespondante(a, [resume]));
+  if (!c) return;
+  await completerSortie(resume.id, () => ({ course: c }));
+  await ecrireReglage(CLE_COURSES_ATTENTE, attente.filter((a) => a !== c));
+  bilan.courses = (bilan.courses ?? 0) + 1;
+}
+
 async function enregistrer(resume, octets, fichier, bilan, connues, infos) {
   if (await sortieExiste(resume.id)) return doublon(bilan, resume.id, infos);
   // Même sortie déjà présente sous un autre fichier (copie, Gadgetbridge + Strava…)
@@ -63,6 +91,7 @@ async function enregistrer(resume, octets, fichier, bilan, connues, infos) {
   await enregistrerSortie(resume, octets, fichier);
   connues.push({ id: resume.id, debut: resume.debut });
   bilan.nouvelles++;
+  await rattacherCoursesEnAttente(resume, bilan).catch(() => {});
 }
 
 /**
@@ -138,6 +167,10 @@ export async function importerFichiers(fichiers, progression = () => {}) {
       const contenu = await f.lire();
       const octets = contenu instanceof ArrayBuffer ? contenu : await contenu.arrayBuffer();
       await importerActivite(octets, f.nom, bilan, connues);
+    } else if (nomFichierCourse(f.nom)) {
+      progression(`Lecture de ${f.nom}…`);
+      const contenu = await f.lire();
+      try { await importerCourse(typeof contenu === 'string' ? contenu : await (contenu.text ? contenu.text() : new Blob([contenu]).text()), bilan); } catch (e) { bilan.erreurs.push(`${f.nom} : ${e.message}`); }
     } else {
       bilan.ignores++;
     }

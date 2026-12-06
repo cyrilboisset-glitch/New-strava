@@ -24,7 +24,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.13 · sauvegarde automatique';
+export const VERSION_APPLI = '0.39.14 · sauvegarde automatique';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
@@ -459,6 +459,8 @@ function phraseBilan(b) {
   const morceaux = [];
   morceaux.push(b.nouvelles ? `${b.nouvelles} nouvelle${b.nouvelles > 1 ? 's' : ''} sortie${b.nouvelles > 1 ? 's' : ''}` : 'Aucune nouvelle sortie');
   if (b.dejaLa) morceaux.push(`${b.dejaLa} déjà connue${b.dejaLa > 1 ? 's' : ''}`);
+  if (b.courses) morceaux.push(`${b.courses} fichier${b.courses > 1 ? 's' : ''} de course VCT`);
+  if (b.coursesEnAttente) morceaux.push(`${b.coursesEnAttente} course VCT en attente de sa sortie (.fit)`);
   return morceaux.join(' · ');
 }
 
