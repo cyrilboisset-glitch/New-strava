@@ -66,6 +66,7 @@
   <main>
    <div id="accueil">
     <input id="champ-fichier" type="file" accept=".zip,.fit,.gpx,.tcx,.gz,.json,application/json,application/zip,application/gzip,application/octet-stream,application/gpx+xml" multiple hidden>
+    <aside id="bandeau-protection" class="bandeau-protection" hidden></aside>
     <p id="progression" class="progression bandeau" hidden></p>
 
     <section id="vide" class="carte vide" hidden>
@@ -77,6 +78,7 @@
         <li>Ouvrez le menu <b>Synchro</b>, puis <b>Choisir le dossier Gadgetbridge</b>, et sélectionnez ce dossier.</li>
         <li>L'appli lit le zip le plus récent et importe les sorties qu'elle ne connaît pas encore.</li>
       </ol>
+      <p class="note"><b>Tu avais déjà des données ?</b> Si tu as une sauvegarde automatique dans un dossier du téléphone : <button id="btn-retrouver" class="btn secondaire petit" type="button">Retrouver ma sauvegarde</button></p>
       <p class="note">Vous pouvez aussi importer un zip ou un fichier .fit à la main (menu Synchro → Importer un fichier), ou partager un .fit depuis Gadgetbridge vers cette appli une fois installée.</p>
       <p class="note"><b>Anciennes sorties Strava :</b> menu <b>Synchro</b> → <b>Importer un fichier</b>, puis le zip de l'archive Strava (export du compte), tel quel, sans le décompresser.</p>
     </section>

@@ -7,6 +7,8 @@ import { lireProfil, calculerEstimationsManquantes, calculerEffortsManquants, re
 import { htmlCarteStatique } from './carte-statique.js';
 import { afficherDetail, fermerDetail } from './detail.js';
 import { ouvrirSaisie } from './saisie-ui.js';
+import { sauvegarderDansDossier, planifierSauvegardeAuto } from './sauvegarde-auto.js';
+import { majBandeauProtection, retrouverEtRestaurer } from './sauvegarde-auto-ui.js';
 import { afficherReglages } from './reglages.js';
 import { afficherProgres, htmlFiltres } from './progres.js';
 import { afficherSegment, mettreAJourPassages, suivreRecherche, recordsDesSorties } from './segments.js';
@@ -22,7 +24,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.13 · fichier de course VCT';
+export const VERSION_APPLI = '0.39.14 · sauvegarde automatique';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
@@ -264,6 +266,7 @@ async function afficherBandeau() {
 
 function appliquerDonnees({ version, toutes, profil, records }) {
   el.vide.hidden = toutes.length > 0;
+  majProtection();
   $('accueil-accroche').hidden = toutes.length === 0; // l'écran vide a déjà ses propres phrases
   afficherFiltres(toutes); // peut remettre le filtre sur « tout »
   Object.assign(liste, { version, toutes, profil, records, filtre });
@@ -418,7 +421,12 @@ el.menuSynchro.addEventListener('click', (e) => { if (e.target.closest('.menu-it
 document.addEventListener('click', (e) => { if (menuOuvert() && !e.target.closest('.menu')) ouvrirMenu(false); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOuvert()) { ouvrirMenu(false); el.btnMenuSynchro.focus(); } });
 $('btn-restaurer-menu').addEventListener('click', () => el.champ.click());
-$('btn-ajout-manuel').addEventListener('click', () => ouvrirSaisie({ toast, apres: () => { if (pageActuelle === 'sorties') afficherListe().catch((e) => console.warn('Liste', e)); } }));
+$('btn-ajout-manuel').addEventListener('click', () => ouvrirSaisie({ toast, apres: () => { planifierSauvegarde(); if (pageActuelle === 'sorties') afficherListe().catch((e) => console.warn('Liste', e)); } }));
+$('btn-retrouver').addEventListener('click', () => retrouverEtRestaurer(toast));
+
+// Sauvegarde automatique dans un dossier : un peu après les changements, et une fois par jour à l'ouverture
+const majProtection = () => majBandeauProtection($('bandeau-protection'), toast, () => {}).catch((e) => console.warn('Protection', e));
+const planifierSauvegarde = () => planifierSauvegardeAuto(majProtection);
 
 // Avancement de l'analyse des segments dans le bandeau (sauf pendant un import)
 suivreRecherche((t) => { if (!occupe) progression(t); });
@@ -516,6 +524,7 @@ async function importerDepuis(fichiers) {
   try {
     const bilan = await importerFichiers(fichiers, progression);
     if (bilan.nouvelles) chercherSegments();
+    if (bilan.nouvelles) planifierSauvegarde();
     await afficherListe();
     toast(phraseBilan(bilan) + (bilan.erreurs.length ? ` · ${bilan.erreurs.length} fichier(s) illisible(s)` : ''));
     if (bilan.erreurs.length) console.warn('Erreurs d\'import', bilan.erreurs);
@@ -785,6 +794,8 @@ async function demarrer() {
   if (dossierPossible) dossier = await dossierMemorise();
   await afficherEtatDossier();
   protegerStockage(); // sans attendre : Chrome répond seul, sans fenêtre
+  majProtection();
+  setTimeout(() => sauvegarderDansDossier().then(majProtection).catch(() => {}), 8000); // une sauvegarde par jour, si l'autorisation est encore là
   chercherSegments();
   if (dossier) await synchroniser({ auto: true });
 }
