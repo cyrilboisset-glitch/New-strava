@@ -855,16 +855,25 @@ body.sous-page .barre { justify-content: flex-start; gap: 12px; }
 .mq-vues { display: flex; justify-content: center; gap: 4px; }
 .mq-vue { margin: 0; flex: 1; max-width: 220px; text-align: center; }
 .mq-vue figcaption { font-size: 12px; color: #8d939d; margin-top: 2px; }
-.mq { width: 100%; height: auto; display: block; --mq-base: #23262c; --mq-contour: #f2f3f5; --mq-zone: #c3c7ce; --mq-p: #d9453d; --mq-s: #f2b035; }
-.mq-contour path, .mq-contour ellipse, .mq-contour rect { fill: none; stroke: var(--mq-contour); stroke-width: 2; stroke-linejoin: round; }
-.mq-corps path, .mq-corps ellipse, .mq-corps rect { fill: var(--mq-base); stroke: none; }
-.mz path { fill: var(--mq-zone); stroke: #14161a; stroke-width: 1; stroke-linejoin: round; transition: fill 0.2s ease; }
-.mz[data-etat="p"] path { fill: var(--mq-p); }
-.mz[data-etat="s"] path { fill: var(--mq-s); }
+.mq { width: 100%; height: auto; display: block; --mq-base: #23262c; --mq-contour: #e9ebef; --mq-zone: #c9ccd2; --mq-fond: #676c75; --mq-p: #d9453d; --mq-s: #f2b035; }
+.mq-contour path { fill: none; stroke: var(--mq-contour); stroke-width: 2.2; stroke-linejoin: round; }
+.mq-corps path { stroke: none; }
+.mq-corps .tete { fill: url(#mq-tete); }
+/* le corps entier est fait de muscles : les muscles non choisissables sont ce fond, plus sombre */
+.mq-corps .peau { fill: var(--mq-fond); }
+.mq .fond { fill: var(--mq-fond); stroke: #121418; stroke-width: 0.7; stroke-linejoin: round; }
+.mq .relief { fill: url(#mq-relief); stroke: none; pointer-events: none; }
+.mq .trait { fill: none; stroke: #0b0d10; stroke-width: 0.8; stroke-linecap: round; opacity: 0.75; pointer-events: none; }
+.mq .cheveux { fill: #15171b; stroke: none; }
+.mq .ombre { fill: rgb(0 0 0 / 45%); filter: blur(2px); }
+.mz .forme { fill: var(--mq-zone); stroke: #121418; stroke-width: 0.8; stroke-linejoin: round; transition: fill 0.2s ease; }
+.mz .fibre { fill: none; stroke: rgb(8 10 14 / 38%); stroke-width: 0.55; stroke-linecap: round; pointer-events: none; }
+.mz[data-etat="p"] .forme { fill: var(--mq-p); }
+.mz[data-etat="s"] .forme { fill: var(--mq-s); }
 .mannequin.interactif .mz { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.mannequin.interactif .mz:hover path { stroke: #fff; }
+.mannequin.interactif .mz:hover .forme { stroke: #fff; }
 .mannequin.interactif .mz:focus-visible { outline: none; }
-.mannequin.interactif .mz:focus-visible path { stroke: var(--accent-trait); stroke-width: 2.4; }
+.mannequin.interactif .mz:focus-visible .forme { stroke: var(--accent-trait); stroke-width: 2; }
 .mq-legende { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; list-style: none; margin: 10px 0 4px; padding: 0; font-size: 13px; color: #c9ccd2; }
 .mq-legende li { display: flex; align-items: center; gap: 6px; }
 .mq-puce { width: 11px; height: 11px; border-radius: 50%; background: #c9ccd2; flex: none; }
