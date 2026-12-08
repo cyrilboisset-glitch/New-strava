@@ -1734,9 +1734,16 @@ async function texteToast(page) {
 
 
   // ---- Photos d'une sortie : ajout (réduites, placées par l'EXIF), carte, visionneuse, partage, sauvegarde ----
-  await page.goto(URL_APPLI + '#sortie=strava-222');
-  await page.waitForSelector('#page-detail .courbe');
-  const milieu = await page.evaluate(async () => { const s = await (await import('./js/db.js')).lireSortie('strava-222'); return s.trace[Math.floor(s.trace.length / 2)]; });
+  // une sortie avec trace et fichier d'origine (la base a changé au fil des essais)
+  const idPhoto = await page.evaluate(async () => {
+    const db = await import('./js/db.js');
+    for (const s of await db.toutesLesSorties()) if (s.trace?.length > 10 && (await db.lireFichier(s.id))?.octets) return s.id;
+    return null;
+  });
+  verif('une sortie avec trace pour les photos', !!idPhoto);
+  await page.goto(URL_APPLI + '#sortie=' + encodeURIComponent(idPhoto));
+  await page.waitForSelector('#bloc-photos #photos-sortie', { state: 'attached' });
+  const milieu = await page.evaluate(async (id) => { const s = await (await import('./js/db.js')).lireSortie(id); return s.trace[Math.floor(s.trace.length / 2)]; }, idPhoto);
   const jpegB64 = await page.evaluate(async () => {
     const c = document.createElement('canvas'); c.width = 2400; c.height = 1600;
     const g = c.getContext('2d'); const d = g.createLinearGradient(0, 0, 2400, 1600);
@@ -1752,12 +1759,12 @@ async function texteToast(page) {
     { name: "IMG_sans_exif.jpg", mimeType: "image/jpeg", buffer: jpegPhoto },
   ]);
   await page.waitForFunction(() => document.querySelectorAll('#bloc-photos .photo-mini img[src^="blob:"]').length === 2, null, { timeout: 15000 });
-  const photosDb = await page.evaluate(async () => {
+  const photosDb = await page.evaluate(async (id) => {
     const db = await import('./js/db.js');
-    const s = await db.lireSortie('strava-222');
+    const s = await db.lireSortie(id);
     const f = await db.lireFichier(s.photos[0].id);
     return { photos: s.photos, taille: f.octets.byteLength };
-  });
+  }, idPhoto);
   verif('2 photos gardées, réduites à 1 600 × 1 067 px', photosDb.photos.length === 2 && photosDb.photos.every((p) => p.largeur === 1600 && p.hauteur === 1067), JSON.stringify(photosDb.photos));
   verif('photo avec position : placée sur le parcours, en premier ; l\'autre hors de la sortie', photosDb.photos[0].dansSortie && typeof photosDb.photos[0].lat === 'number' && photosDb.photos[0].distanceM > 0 && !photosDb.photos[1].dansSortie, JSON.stringify(photosDb.photos));
   verif('photo plus légère que l\'original', photosDb.taille < avecExif.length && photosDb.taille > 10000, `${photosDb.taille} / ${avecExif.length}`);
@@ -1777,32 +1784,33 @@ async function texteToast(page) {
   page.once('dialog', (d) => d.accept());
   await page.click('.visionneuse [data-v="supprimer"]');
   await page.waitForFunction(() => document.querySelector('.visionneuse-compte')?.textContent === '1 / 1');
-  verif('suppression : il reste une photo (base, bloc)', (await page.evaluate(async () => (await (await import('./js/db.js')).lireSortie('strava-222')).photos.length)) === 1
+  verif('suppression : il reste une photo (base, bloc)', (await page.evaluate(async (id) => (await (await import('./js/db.js')).lireSortie(id)).photos.length, idPhoto)) === 1
     && (await page.textContent('#bloc-photos .repli-resume')) === '1 photo');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('.visionneuse'));
-  verif('Échap : visionneuse fermée, on reste sur la sortie', page.url().includes('#sortie=strava-222'));
+  verif('Échap : visionneuse fermée, on reste sur la sortie', page.url().includes('#sortie=' + encodeURIComponent(idPhoto)));
   await page.click('#btn-image-sortie');
   await page.waitForSelector('#bloc-image .photo-vignette img');
   verif('image à partager : la photo de la sortie est proposée d\'office', (await page.$$('#bloc-image .photo-vignette')).length === 1);
   await page.click('#btn-retour');
   await page.waitForSelector('#accueil:not([hidden])');
-  await page.waitForSelector('a.sortie[href="#sortie=strava-222"] .nb-photos');
-  verif('liste : 📷 1 sur la carte de la sortie', (await page.textContent('a.sortie[href="#sortie=strava-222"] .nb-photos')) === '📷1');
-  const sauvePhotos = await page.evaluate(async () => {
+  await page.evaluate((id) => document.querySelector(`a.sortie[data-id="${CSS.escape(id)}"]`)?.scrollIntoView(), idPhoto);
+  await page.waitForFunction((id) => document.querySelector(`a.sortie[data-id="${CSS.escape(id)}"] .nb-photos`), idPhoto).catch(() => {});
+  verif('liste : 📷 1 sur la carte de la sortie', (await page.evaluate((id) => document.querySelector(`a.sortie[data-id="${CSS.escape(id)}"] .nb-photos`)?.textContent, idPhoto)) === '📷1');
+  const sauvePhotos = await page.evaluate(async (idS) => {
     const db = await import('./js/db.js');
     const { creerSauvegarde, restaurerSauvegarde } = await import('./js/sauvegarde.js');
     const { blob } = await creerSauvegarde();
     const zip = await globalThis.JSZip.loadAsync(blob);
     const chemins = Object.keys(zip.files).filter((c) => c.startsWith('photos/'));
-    const id = (await db.lireSortie('strava-222')).photos[0].id;
-    await db.supprimerSortie('strava-222');
+    const id = (await db.lireSortie(idS)).photos[0].id;
+    await db.supprimerSortie(idS);
     const effacee = !(await db.lireFichier(id));
     const bilan = { nouvelles: 0, dejaLa: 0, ignores: 0, erreurs: [] };
     await restaurerSauvegarde(zip, bilan, (await db.toutesLesSorties()).map((x) => ({ id: x.id, debut: x.debut })));
-    const s = await db.lireSortie('strava-222');
+    const s = await db.lireSortie(idS);
     return { chemins, effacee, nouvelles: bilan.nouvelles, photos: s?.photos?.length, octets: (await db.lireFichier(id))?.octets?.byteLength };
-  });
+  }, idPhoto);
   verif('sauvegarde : la photo est dans le zip ; sortie supprimée = photo effacée ; restaurée avec sa photo', sauvePhotos.chemins.length === 1 && sauvePhotos.effacee && sauvePhotos.nouvelles === 1 && sauvePhotos.photos === 1 && sauvePhotos.octets > 10000, JSON.stringify(sauvePhotos));
 
   // ---- Récapitulatif de l'année (Progrès, et proposé d'office le 1er janvier) ----
