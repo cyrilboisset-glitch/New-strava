@@ -2,18 +2,20 @@
 // prises pendant la sortie (placées sur la carte par leur heure ou leur position),
 // aperçu, partage (Instagram, Facebook, WhatsApp… par le menu de partage
 // d'Android) ou enregistrement de l'image. Les photos restent sur le téléphone et
-// ne sont pas gardées par l'appli (seulement le temps de faire l'image).
+// ne sont pas gardées par l'appli (seulement le temps de faire l'image), sauf celles
+// déjà ajoutées à la sortie (bloc Photos), proposées d'office.
 import {
   dessinerImageSortie, chiffresImage, lireExif, placerPhoto, FORMATS_IMAGE, sousTitreImage, NOM_APPLI,
 } from './image-sortie.js';
 import { telecharger } from './sauvegarde.js';
 import { nombre } from './format.js';
+import { imagePhoto, urlPhoto } from './photos.js';
 
 export const PHOTOS_MAXI = 4;
-let etat = null; // { sortieId, format, photos: [{ img, url, place, nom }] }
+let etat = null; // { sortieId, format, prerempli, photos: [{ img, url, place, nom, gardee }] }
 
 function liberer() {
-  for (const p of etat?.photos ?? []) { p.img.close?.(); URL.revokeObjectURL(p.url); }
+  for (const p of etat?.photos ?? []) { p.img.close?.(); if (!p.gardee) URL.revokeObjectURL(p.url); }
 }
 
 export const htmlBoutonImage = () => '<button class="btn principal" type="button" id="btn-image-sortie">📷 Partager en image</button>';
@@ -28,7 +30,7 @@ export function installerImageSortie(page, { s, pts, nbRecords, estimee, toast }
   const bloc = page.querySelector('#bloc-image');
   if (!bouton || !bloc) return;
   // photos gardées tant qu'on reste sur la même sortie
-  if (etat?.sortieId !== s.id) { liberer(); etat = { sortieId: s.id, format: 'portrait', photos: [] }; }
+  if (etat?.sortieId !== s.id) { liberer(); etat = { sortieId: s.id, format: 'portrait', photos: [], prerempli: false }; }
 
   // Tracé simplifié (1 500 points au plus) et correspondance avec les indices des points
   const avecPos = [];
@@ -86,7 +88,7 @@ export function installerImageSortie(page, { s, pts, nbRecords, estimee, toast }
         <button class="btn principal" type="button" data-image="partager">Partager…</button>
         <button class="btn secondaire" type="button" data-image="enregistrer">Enregistrer l'image</button>
       </div>
-      <p class="bloc-note">« Partager » ouvre le menu d'Android : choisis Instagram, Facebook, WhatsApp… Les photos sont placées sur la carte par leur heure (ou leur position) ; touche une photo pour la mettre en grand. Elles restent sur ton téléphone et ne sont pas gardées par l'appli.</p>`;
+      <p class="bloc-note">« Partager » ouvre le menu d'Android : choisis Instagram, Facebook, WhatsApp… Les photos sont placées sur la carte par leur heure (ou leur position) ; touche une photo pour la mettre en grand. Les photos de la sortie (bloc Photos) sont proposées d'office ; celles ajoutées ici ne servent qu'à l'image.</p>`;
     if (canvas) bloc.querySelector('.apercu-image').replaceChildren(canvas);
     dessiner().catch((e) => { console.error(e); toast(`Image impossible : ${e.message}`); });
   };
@@ -122,15 +124,31 @@ export function installerImageSortie(page, { s, pts, nbRecords, estimee, toast }
     toast(`${fichier.name} enregistré dans Téléchargements.`);
   };
 
-  bouton.onclick = () => {
+  // photos gardées avec la sortie : proposées d'office (4 au plus, celles du parcours d'abord)
+  const preremplir = async () => {
+    if (etat.prerempli) return;
+    etat.prerempli = true;
+    for (const p of (s.photos ?? []).slice(0, PHOTOS_MAXI)) {
+      try {
+        const [img, url] = await Promise.all([imagePhoto(p.id), urlPhoto(p.id)]);
+        if (!img || !url) continue;
+        const place = placerPhoto({ dateMs: p.priseMs, lat: p.latExif, lon: p.lonExif }, pts, s.debut);
+        etat.photos.push({ img, url, place, nom: p.id, gardee: true });
+      } catch (e) { console.warn('Photo de la sortie', e); }
+    }
+  };
+  bouton.onclick = async () => {
     bloc.hidden = !bloc.hidden;
-    if (!bloc.hidden) { rendre(); bloc.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    if (bloc.hidden) return;
+    await preremplir();
+    rendre();
+    bloc.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   bloc.onclick = (e) => {
     const fmt = e.target.closest('[data-segments="format-image"] button');
     if (fmt) { etat.format = fmt.dataset.valeur; canvas = null; rendre(); return; }
     const r = e.target.closest('[data-photo-retirer]');
-    if (r) { const [p] = etat.photos.splice(Number(r.dataset.photoRetirer), 1); p.img.close?.(); URL.revokeObjectURL(p.url); rendre(); return; }
+    if (r) { const [p] = etat.photos.splice(Number(r.dataset.photoRetirer), 1); p.img.close?.(); if (!p.gardee) URL.revokeObjectURL(p.url); rendre(); return; }
     const pp = e.target.closest('[data-photo-principale]');
     if (pp) { const [p] = etat.photos.splice(Number(pp.dataset.photoPrincipale), 1); etat.photos.unshift(p); rendre(); return; }
     const a = e.target.closest('[data-image]')?.dataset.image;

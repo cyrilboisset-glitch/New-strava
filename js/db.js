@@ -88,13 +88,15 @@ export async function completerSortie(id, maj) {
   if (champs && Object.keys(champs).length) { await requete(store.put({ ...sortie, ...champs })); versionDonnees++; }
 }
 
-// Retire une sortie (et son fichier d'origine s'il y en a un)
+// Retire une sortie (et son fichier d'origine s'il y en a un, et ses photos)
 export async function supprimerSortie(id) {
+  const photos = (await lireSortie(id))?.photos ?? [];
   const db = await ouvrirBase();
   const tx = db.transaction(['sorties', 'fichiers'], 'readwrite');
   versionDonnees++;
   tx.objectStore('sorties').delete(id);
   tx.objectStore('fichiers').delete(id);
+  for (const p of photos) if (p?.id) tx.objectStore('fichiers').delete(p.id);
   return new Promise((resoudre, rejeter) => {
     tx.oncomplete = () => resoudre();
     tx.onerror = () => rejeter(tx.error);
@@ -127,6 +129,15 @@ export async function lireSortie(id) {
 // Fichier d'origine : { id, octets, format, gzip } ou undefined (sortie sans trace)
 export async function lireFichier(id) {
   return requete((await magasin('fichiers')).get(id));
+}
+
+// Autres fichiers gardés avec les sorties (photos : id « photo:<sortie>:<n> »)
+export async function ecrireFichier(entree) {
+  return requete((await magasin('fichiers', 'readwrite')).put(entree));
+}
+
+export async function effacerFichier(id) {
+  return requete((await magasin('fichiers', 'readwrite')).delete(id));
 }
 
 export async function lireReglage(cle) {

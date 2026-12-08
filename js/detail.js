@@ -25,6 +25,8 @@ import { htmlCourbePuissance, RECORDS_AFFICHES } from './progres.js';
 import { gpxDepuisSortie, nomFichierGpx } from './routage.js';
 import { telecharger } from './sauvegarde.js';
 import { htmlBoutonImage, htmlBlocImage, installerImageSortie } from './partage-sortie.js';
+import { htmlBlocPhotos, installerPhotos, fermerVisionneuse } from './photos-ui.js';
+import { libererPhotos, urlPhoto } from './photos.js';
 
 const COLONNES_COURBE = 300; // points dessinés par courbe (moyenne par colonne)
 
@@ -42,11 +44,15 @@ const SERIES = [
 let carte = null; // carte Leaflet affichée (à libérer en quittant la page)
 let vue3d = null; // vue 3D (boucle d'affichage à arrêter en quittant la page)
 let modeVue = 'carte'; // 'carte' ou '3d', gardé d'une sortie à l'autre
+let calquePhotos = null; // pastilles des photos sur la carte Leaflet
 let indexCurseur = null; // point de la sortie sous le curseur des courbes (création de segment)
 
 export function fermerDetail() {
   pleinEcran?.fermer(true);
   if (carte) { retirerCarte(carte); carte = null; }
+  calquePhotos = null;
+  fermerVisionneuse();
+  libererPhotos();
   traceCouleur = null;
   if (vue3d) { vue3d.detruire(); vue3d = null; }
   fermerApercuSegment();
@@ -507,6 +513,21 @@ function installerPleinEcran(page, s, { getMode, setMode, ctx }) {
   return { rafraichir: () => { if (pleinEcran) { rendreCouleurs(); rendreBas(); } } };
 }
 
+// Photos placées sur le parcours : petite vignette ronde numérotée ; toucher = visionneuse
+function pastillesPhotos(photos, ouvrir) {
+  const L = globalThis.L;
+  if (!L || !carte) return;
+  if (!calquePhotos) calquePhotos = L.layerGroup().addTo(carte);
+  calquePhotos.clearLayers();
+  photos.forEach((p, k) => {
+    if (!p.dansSortie || typeof p.lat !== 'number') return;
+    const icone = L.divIcon({ className: 'pastille-photo', html: `<img alt=""><b>${k + 1}</b>`, iconSize: [36, 36], iconAnchor: [18, 18] });
+    const m = L.marker([p.lat, p.lon], { icon: icone, keyboard: true, title: `Photo ${k + 1}`, zIndexOffset: 500 }).addTo(calquePhotos);
+    m.on('click', () => ouvrir(k));
+    urlPhoto(p.id).then((url) => { const img = m.getElement()?.querySelector('img'); if (url && img) img.src = url; }).catch(() => {});
+  });
+}
+
 function creerCarte(div, pts, modeInitial = 'uni', ctx = {}) {
   const L = globalThis.L;
   const gps = pts.filter((p) => typeof p.lat === 'number');
@@ -740,6 +761,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   <div class="carte-parcours" id="carte-parcours" role="img" aria-label="Carte du parcours"${modeVue === '3d' ? ' hidden' : ''}></div>
   <div class="couleurs-carte" id="couleurs-carte"${modeVue === '3d' ? ' hidden' : ''}></div>
   <div class="vue3d" id="vue3d"${modeVue === '3d' ? '' : ' hidden'}></div>` : ''}
+  ${htmlBlocPhotos(s, htmlRepli)}
   ${avecMuscles(familleSortie(s)) ? `<section class="carte bloc" id="bloc-muscles">${htmlBlocMuscles(s, htmlRepli, familleSortie(s).cle === 'musculation' && !Object.keys(nettoyerMuscles(s.muscles)).length)}</section>` : ''}
   ${s.course ? htmlBlocCourse(s.course) : ''}
   ${blocChiffres(grilleChiffres(s, charge, pts, estimee), s, replisEtat.chiffres)}
@@ -839,6 +861,15 @@ export async function afficherDetail(page, id, toast = () => {}) {
     telecharger(fichier, fichier.name);
     toast(`${fichier.name} enregistré dans Téléchargements.`);
   });
+  // Photos de la sortie : vignettes, visionneuse, pastilles sur la carte
+  const blocPhotos = page.querySelector('#bloc-photos');
+  if (blocPhotos) {
+    suivreReplis(blocPhotos);
+    let photosUi = null;
+    const ouvrirPhoto = (k) => photosUi?.ouvrir(k);
+    photosUi = installerPhotos(blocPhotos, s, pts, { toast, auChangement: (photos) => pastillesPhotos(photos, ouvrirPhoto) });
+    pastillesPhotos(s.photos ?? [], ouvrirPhoto);
+  }
   // Image à partager sur les réseaux (format, photos de la sortie, carte, chiffres, nom de l'appli)
   installerImageSortie(page, { s, pts, nbRecords, estimee, toast });
   // Mannequin : muscles travaillés (musculation, entraînement…)
