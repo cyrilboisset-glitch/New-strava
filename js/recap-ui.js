@@ -12,7 +12,7 @@ import { nombre, km, duree, echapper, fmtDate } from './format.js';
 
 const DUREE_ECRAN_MS = 6500;
 const MOIS_COURTS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
-const MOIS_LONGS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const MOIS_LONGS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
 const mouvementReduit = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 // nombre qui défile jusqu'à sa valeur (data-cible, data-dec)

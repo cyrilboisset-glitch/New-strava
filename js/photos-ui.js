@@ -58,6 +58,7 @@ export function installerPhotos(bloc, s, pts, { toast, auChangement = () => {} }
     try {
       const r = await ajouterPhotos(s.id, fichiers, pts, s.debut, (t) => { if (label?.firstChild) label.firstChild.textContent = t; });
       changer(r.photos);
+      if (r.ajoutees) bloc.querySelector('details.repli')?.setAttribute('open', '');
       if (r.erreurs.length) toast(`Photo illisible : ${r.erreurs.join(', ')}`);
       else if (r.tropDePhotos) toast(`${PHOTOS_MAXI_SORTIE} photos au plus par sortie.`);
       else toast(`${r.ajoutees} photo${r.ajoutees > 1 ? 's' : ''} ajoutée${r.ajoutees > 1 ? 's' : ''}.`);

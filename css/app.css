@@ -1128,7 +1128,7 @@ body.carte-plein { overflow: hidden; }
 .ajout-photos.en-cours { opacity: 0.7; pointer-events: none; }
 /* pastille sur la carte Leaflet : vignette ronde + numéro */
 .pastille-photo { background: none; border: 0; }
-.pastille-photo img { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 3px solid #fff; box-sizing: border-box; background: #1e88e5; box-shadow: 0 2px 6px rgb(0 0 0 / 45%); display: block; }
+.leaflet-container .leaflet-marker-pane .pastille-photo img, .pastille-photo img { width: 36px !important; height: 36px !important; border-radius: 50%; object-fit: cover; border: 3px solid #fff; box-sizing: border-box; background: #1e88e5; box-shadow: 0 2px 6px rgb(0 0 0 / 45%); display: block; }
 .pastille-photo b { left: auto; right: -8px; top: -8px; min-width: 18px; height: 18px; font-size: 11px; }
 /* visionneuse plein écran */
 .visionneuse { position: fixed; inset: 0; z-index: 3000; background: #000; color: #fff; display: grid; grid-template-rows: auto 1fr auto; animation: entree-visionneuse 0.2s ease; touch-action: none; }
@@ -1212,8 +1212,8 @@ html.recap-ouvert, html.recap-ouvert body { overflow: hidden; }
 .r-geant { margin: 0; font: 700 clamp(76px, 25vw, 132px)/1 var(--police-chiffres); color: var(--or-r); text-shadow: 0 6px 30px rgb(240 207 115 / 30%); }
 .r-geant small { font-size: 0.4em; color: #f4efe6; }
 .r-unite { margin: 0; font-size: 20px; font-weight: 600; }
-.r-titre { margin: 0; font: 700 34px/1.1 'Space Grotesk', sans-serif; text-transform: capitalize; }
-.r-titre small { display: block; margin-top: 6px; font: 400 15px/1.2 system-ui, sans-serif; color: #cfc8ba; text-transform: none; }
+.r-titre { margin: 0; font: 700 34px/1.1 'Space Grotesk', sans-serif; }
+.r-titre small { display: block; margin-top: 6px; font: 400 15px/1.2 system-ui, sans-serif; color: #cfc8ba; }
 .r-ligne { margin: 6px 0 0; font-size: 17px; line-height: 1.35; }
 .r-ligne b { color: var(--or-r); }
 .r-evol { display: inline-block; margin: 8px 0 0; padding: 5px 12px; border-radius: 999px; font-size: 15px; background: rgb(255 255 255 / 10%); }

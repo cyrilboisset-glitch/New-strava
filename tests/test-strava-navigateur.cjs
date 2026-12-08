@@ -1772,11 +1772,13 @@ async function texteToast(page) {
   verif('bloc Photos : résumé « 2 photos », une pastille numérotée sur la vignette placée', (await page.textContent('#bloc-photos .repli-resume')) === '2 photos' && (await page.$$('#bloc-photos .photo-num')).length === 1);
   await page.waitForFunction(() => document.querySelector('#carte-parcours .pastille-photo img[src^="blob:"]'));
   verif('carte : une pastille photo (celle placée)', (await page.$$('#carte-parcours .pastille-photo')).length === 1);
+  verif('bloc Photos ouvert après l\'ajout', await page.evaluate(() => document.querySelector('#bloc-photos details').open));
   await (await page.$('#bloc-photos')).screenshot({ path: path.join(CAPTURES, 'photos-bloc.png') });
   await page.locator('#carte-parcours').screenshot({ path: path.join(CAPTURES, 'photos-carte.png') });
   await page.click('#carte-parcours .pastille-photo');
   await page.waitForSelector('.visionneuse img[src^="blob:"]');
   verif('pastille touchée : visionneuse sur la photo 1', (await page.textContent('.visionneuse-compte')) === '1 / 2' && (await page.textContent('.visionneuse-legende')).startsWith('km '), await page.textContent('.visionneuse-legende'));
+  await page.waitForTimeout(350); // fin du fondu d'ouverture
   await page.screenshot({ path: path.join(CAPTURES, 'photos-visionneuse.png') });
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(() => document.querySelector('.visionneuse-compte')?.textContent === '2 / 2');
@@ -1802,7 +1804,7 @@ async function texteToast(page) {
     const { creerSauvegarde, restaurerSauvegarde } = await import('./js/sauvegarde.js');
     const { blob } = await creerSauvegarde();
     const zip = await globalThis.JSZip.loadAsync(blob);
-    const chemins = Object.keys(zip.files).filter((c) => c.startsWith('photos/'));
+    const chemins = Object.keys(zip.files).filter((c) => c.startsWith('photos/') && !zip.files[c].dir);
     const id = (await db.lireSortie(idS)).photos[0].id;
     await db.supprimerSortie(idS);
     const effacee = !(await db.lireFichier(id));
