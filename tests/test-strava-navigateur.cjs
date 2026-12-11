@@ -1921,7 +1921,8 @@ async function texteToast(page) {
 
       // sans transmission électronique : rapports estimés (vitesse ÷ cadence), marqués « ≈ estimé »
       const fitSans = fauxFitVitesses([], 'champs', { debutMs: debutVit + 86400000, serie: 98766 });
-      await page.click('#onglet-sorties');
+      await page.evaluate(() => { location.hash = '#sorties'; });
+      await page.waitForTimeout(800);
       await page.setInputFiles('#champ-fichier', { name: 'sans-vitesses.fit', mimeType: 'application/octet-stream', buffer: Buffer.from(fitSans) });
       await texteToast(page);
       const idSans = await page.evaluate(async () => (await (await import('./js/db.js')).toutesLesSorties()).find((x) => String(x.id).startsWith('98766'))?.id ?? null);
