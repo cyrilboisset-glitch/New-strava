@@ -4,7 +4,7 @@
 import { lireFit } from '../js/fit.js';
 import { pointsDetail } from '../js/analyse.js';
 import {
-  resumePassage, profilPassage, resumeVitessesSortie, usageVelo, signatureTransmission, changementsVitesse, configTransmission, appliquerRapports, resumeTransmission, listeDents, CASSETTES, texteRapport,
+  estimerChangements, changementsDeLaSortie, estimationPossible, resumePassage, profilPassage, resumeVitessesSortie, usageVelo, signatureTransmission, changementsVitesse, configTransmission, appliquerRapports, resumeTransmission, listeDents, CASSETTES, texteRapport,
 } from '../js/transmission.js';
 import { htmlBlocTransmission, texteCurseurRapport, nuagePuissanceCadence } from '../js/transmission-ui.js';
 import { valeursPoints, modeDisponible, legende, morceauxMode, MODES } from '../js/couleurs-trace.js';
@@ -146,7 +146,7 @@ egal('liste de dents', [listeDents('50, 34'), listeDents('11-12-13'), listeDents
   pts2.forEach((p, i) => { p.distanceM = i * 8; });
   const v = resumeVitessesSortie(pts2, ch, DEBUT, config, sig);
   const t = (a, b) => v.r.find((x) => x[0] === a && x[1] === b);
-  egal('résumé de sortie : 50×17 = 100 s et 800 m, nombre de changements', [t(50, 17)?.[2], t(50, 17)?.[4], v.nb, v.v], [100, 800, 5, 1]);
+  egal('résumé de sortie : 50×17 = 100 s et 800 m, nombre de changements', [t(50, 17)?.[2], t(50, 17)?.[4], v.nb, v.v], [100, 800, 5, 2]);
   egal('résumé de sortie sans changement : liste vide', resumeVitessesSortie(pts2, [], DEBUT, config, sig).r, []);
   const u = usageVelo([{ vitesses: v }, { vitesses: v }, { vitesses: { v: 1, sig, r: [] } }, {}], velo);
   egal('usage : 2 sorties, 10 changements', [u.n, u.changements], [2, 10]);
@@ -167,6 +167,35 @@ egal('liste de dents', [listeDents('50, 34'), listeDents('11-12-13'), listeDents
   const leg = legende(v, 'rapport', {});
   egal('couleur : légende 1,5 → 3,2', [leg.min, leg.max, leg.unite], ['1,5', '3,2', 'plateau ÷ pignon']);
   egal('couleur : au moins deux couleurs sur le tracé', new Set(morceauxMode(v, 'rapport', {}).map((m) => m.couleur)).size >= 2, true);
+}
+
+// Estimation sans transmission électronique (vitesse ÷ cadence)
+{
+  const C = (Math.PI * (622 + 60)) / 1000; // pneu réel de 30 mm
+  const config = configTransmission({ plateaux: [50, 34], cassetteRoute: CASSETTES['11-34 (12 v.)'], largeurReelleMm: 30 }, { sport: 2 });
+  const pts = [];
+  const etape = (n, avant, arriere, cad) => {
+    for (let k = 0; k < n; k++) {
+      const bruit = 1 + 0.01 * Math.sin(pts.length * 1.7);
+      const v = cad ? (cad * C * avant) / arriere / 60 * bruit : 8; // roue libre : 8 m/s sans pédaler
+      pts.push({ tS: pts.length, distanceM: pts.length * 8, vitesseMs: v, cadence: cad, puissanceW: cad ? 200 : 0 });
+    }
+  };
+  etape(100, 50, 17, 90); etape(100, 50, 21, 85); etape(20, 0, 1, 0); etape(100, 34, 24, 75);
+  egal('estimation possible', estimationPossible(pts, config), true);
+  const ch = estimerChangements(pts, config, DEBUT);
+  egal('estimation : 3 positions (50×17, 50×21, 34×24)', ch.map((c) => `${c.avantDents}x${c.arriereDents}`), ['50x17', '50x21', '34x24']);
+  egal('estimation : changements marqués (pignon puis plateau et pignon)', ch.map((c) => [c.changeAvant, c.changeArriere]), [[false, false], [false, true], [true, true]]);
+  proche('estimation : le changement de pignon est vu vers 100 s (à 5 s près)', (ch[1].tMs - DEBUT) / 1000, 100, 5);
+  const r = changementsDeLaSortie([], pts, config, DEBUT);
+  egal('sans événement : estimé', [r.estime, r.changements.length], [true, 3]);
+  appliquerRapports(pts, r.changements, DEBUT, config);
+  egal('rapports posés : 50×17 à 50 s, 34×24 à 250 s, roue libre garde 50×21 (210 s)', [pts[50].arriere, pts[250].avant, pts[210].arriere], [17, 34, 21]);
+  egal('sans cadence : pas d\'estimation', estimerChangements(pts.map((p) => ({ ...p, cadence: 0 })), config, DEBUT), []);
+  egal('sans tour de roue (pas de pneu) : pas d\'estimation', estimerChangements(pts, configTransmission({ plateaux: [50, 34], cassetteRoute: CASSETTES['11-34 (12 v.)'] }, { sport: 2 }), DEBUT), []);
+  egal('home trainer : pas d\'estimation', estimerChangements(pts, configTransmission({ plateaux: [50, 34], cassetteRoute: CASSETTES['11-34 (12 v.)'], largeurMm: 30 }, { sport: 2, sousSport: 58 }), DEBUT), []);
+  const lu = lireFit(fit(EVT, 'champs'));
+  egal('avec événements : ceux du fichier, pas d\'estimation', changementsDeLaSortie(lu.events, pts, config, DEBUT).estime, false);
 }
 
 console.log(echecs ? `\n${echecs} échec(s)` : '\nTout est bon.');

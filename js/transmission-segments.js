@@ -4,7 +4,7 @@
 import { lireFichier } from './db.js';
 import { decoderFichier } from './fichier.js';
 import { pointsDetail } from './analyse.js';
-import { changementsVitesse, configTransmission, appliquerRapports, resumePassage, profilPassage, texteRapport } from './transmission.js';
+import { changementsDeLaSortie, configTransmission, appliquerRapports, resumePassage, profilPassage, texteRapport } from './transmission.js';
 import { nombre, chrono, echapper, fmtDate } from './format.js';
 
 const COULEUR_A = '#ff8a3d';
@@ -28,18 +28,18 @@ export async function analyserVitessesPassages(passages, sorties, velos, progres
       const f = s ? await lireFichier(sortieId) : null;
       if (!f || (f.format ?? 'fit') !== 'fit') { sansVitesses += liste.length; continue; }
       const d = await decoderFichier(f);
-      const changements = changementsVitesse(d.evenements ?? []);
-      if (!changements.length) { sansVitesses += liste.length; continue; }
       const pts = pointsDetail(d.records);
       let t0 = 0;
       for (const r of d.records) if (r.horodatage instanceof Date && (!t0 || +r.horodatage < t0)) t0 = +r.horodatage;
       const config = configTransmission(velos.find((v) => v.id === s.veloId), s);
+      const { changements, estime } = changementsDeLaSortie(d.evenements, pts, config, t0);
+      if (!changements.length) { sansVitesses += liste.length; continue; }
       if (!appliquerRapports(pts, changements, t0, config).avecDonnees) { sansVitesses += liste.length; continue; }
       for (const p of liste) {
         const pe = { debutS: p.debutS, finS: p.finS, iDebut: premierIndice(pts, p.debutS), iFin: premierIndice(pts, p.finS) };
         const resume = resumePassage(pts, pe, changements, config, t0);
         if (!resume) { sansVitesses++; continue; }
-        resultats.push({ passage: p, sortie: s, resume, profil: profilPassage(pts, pe), config });
+        resultats.push({ passage: p, sortie: s, resume, profil: profilPassage(pts, pe), config, estime });
       }
     } catch (e) {
       console.warn('Vitesses du passage illisibles', sortieId, e);
@@ -104,7 +104,7 @@ export function htmlVitessesSegment(etat) {
   const lignes = par.map((r) => {
     const m = r.resume; const pr = m.principal;
     return `<tr><td>${fmtDate.format(r.passage.debut)}</td><td>${chrono(r.passage.dureeS)}</td>
-      <td><b>${pr ? texteRapport(pr.avant, pr.arriere) : '–'}</b></td><td>${m.nbChangements}</td>
+      <td><b>${r.estime ? '≈ ' : ''}${pr ? texteRapport(pr.avant, pr.arriere) : '–'}</b></td><td>${m.nbChangements}</td>
       <td>${m.cadenceMoy ? Math.round(m.cadenceMoy) : '–'}</td><td>${m.developpementMoyM ? nombre(m.developpementMoyM, 1) : '–'}</td><td>${m.puissanceMoyW ? Math.round(m.puissanceMoyW) : r.passage.puissanceMoyW ?? '–'}</td></tr>`;
   }).join('');
   const options = (sel) => par.map((r) => `<option value="${echapper(r.passage.id)}"${r === sel ? ' selected' : ''}>${libelle(r)}</option>`).join('');
@@ -138,6 +138,7 @@ export function htmlVitessesSegment(etat) {
   return `<div class="vit-scroll"><table class="vit-table"><thead><tr><th>Date</th><th>Temps</th><th>Rapport</th><th>Chgt</th><th>tr/min</th><th>Dév. m</th><th>W</th></tr></thead><tbody>${lignes}</tbody></table></div>
     ${sansVitesses ? `<p class="aide">${sansVitesses} autre${sansVitesses > 1 ? 's' : ''} passage${sansVitesses > 1 ? 's' : ''} sans vitesses enregistrées.</p>` : ''}
     ${compar}
+    ${resultats.some((r) => r.estime) ? '<p class="aide">≈ : rapport estimé avec la vitesse et la cadence (pas de transmission électronique) : peut se tromper d\'un pignon.</p>' : ''}
     <p class="bloc-note">« Rapport » = le plus utilisé en pédalant pendant le passage (plateau × pignon). « Chgt » = changements de vitesse pendant le passage.</p>`;
 }
 

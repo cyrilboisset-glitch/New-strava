@@ -26,7 +26,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.18 · vitesses, segments et usage';
+export const VERSION_APPLI = '0.39.19 · rapports estimés sans transmission électronique';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));

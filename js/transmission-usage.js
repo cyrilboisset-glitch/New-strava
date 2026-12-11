@@ -6,7 +6,7 @@ import { pointsDetail } from './analyse.js';
 import { lireVelos } from './profil.js';
 import { familleSortie } from './sortie.js';
 import {
-  changementsVitesse, configTransmission, resumeVitessesSortie, signatureTransmission, VERSION_VITESSES, usageVelo,
+  changementsDeLaSortie, configTransmission, resumeVitessesSortie, signatureTransmission, VERSION_VITESSES, usageVelo,
 } from './transmission.js';
 
 const estVelo = (s) => ['sport-2', 'velo-virtuel'].includes(familleSortie(s).cle);
@@ -32,12 +32,14 @@ export function calculerVitessesManquantes() {
           const f = await lireFichier(s.id);
           if (f && (f.format ?? 'fit') === 'fit') {
             const d = await decoderFichier(f);
-            const changements = changementsVitesse(d.evenements ?? []);
+            const pts = pointsDetail(d.records);
+            let t0 = 0;
+            for (const r of d.records) if (r.horodatage instanceof Date && (!t0 || +r.horodatage < t0)) t0 = +r.horodatage;
+            const config = configTransmission(velo, s);
+            const { changements, estime } = changementsDeLaSortie(d.evenements, pts, config, t0);
             if (changements.length) {
-              const pts = pointsDetail(d.records);
-              let t0 = 0;
-              for (const r of d.records) if (r.horodatage instanceof Date && (!t0 || +r.horodatage < t0)) t0 = +r.horodatage;
-              resume = resumeVitessesSortie(pts, changements, t0, configTransmission(velo, s), sig);
+              resume = resumeVitessesSortie(pts, changements, t0, config, sig);
+              if (estime) resume.estime = true;
             }
           }
         } catch (e) { console.warn('Vitesses non calculées', s.id, e); }

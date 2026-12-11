@@ -52,11 +52,11 @@ export function nuagePuissanceCadence(pts, pignons) {
 }
 
 /** Résumé court pour l'en-tête repliable */
-export function resumeBloc(r) {
-  return [r.plusUtilise ? `${texteRapport(r.plusUtilise.avant, r.plusUtilise.arriere)} le plus utilisé` : '', `${r.nbTotal} changement${r.nbTotal > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+export function resumeBloc(r, estime = false) {
+  return [estime ? '≈ estimé' : '', r.plusUtilise ? `${texteRapport(r.plusUtilise.avant, r.plusUtilise.arriere)} le plus utilisé` : '', `${r.nbTotal} changement${r.nbTotal > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
 }
 
-export function htmlBlocTransmission(r, pts, htmlRepli, { note = '' } = {}) {
+export function htmlBlocTransmission(r, pts, htmlRepli, { note = '', estime = false } = {}) {
   const top = r.rapports.slice(0, 5);
   const contenu = `
     <dl class="sortie-details detail-grille transmission-chiffres">
@@ -72,7 +72,7 @@ export function htmlBlocTransmission(r, pts, htmlRepli, { note = '' } = {}) {
     <ul class="liste-rapports">${top.map((x) => `<li><button type="button" class="ligne-rapport" data-avant="${x.avant ?? ''}" data-arriere="${x.arriere}"><b>${texteRapport(x.avant, x.arriere)}</b><span>${duree(x.tempsS)}</span><span>${x.puissanceW ? `${Math.round(x.puissanceW)} W` : '–'}</span><span>${x.cadence ? `${Math.round(x.cadence)} tr/min` : '–'}</span></button></li>`).join('')}</ul>
     ${nuagePuissanceCadence(pts, r.pignons)}
     ${note ? `<p class="bloc-note">${echapper(note)}</p>` : ''}`;
-  return `<section class="carte bloc" id="bloc-transmission">${htmlRepli('transmission', '⚙️ Transmission', echapper(resumeBloc(r)), contenu, false)}</section>`;
+  return `<section class="carte bloc" id="bloc-transmission">${htmlRepli('transmission', '⚙️ Transmission', echapper(resumeBloc(r, estime)), contenu, false)}</section>`;
 }
 
 /** Touche une case ou une ligne : affiche le détail du rapport */
@@ -109,10 +109,10 @@ function lignesUsage(liste, total, couleur) {
 /** Contenu du menu « Usage des vitesses » d'un vélo (u = usageVelo) ; '' s'il n'y a rien à montrer */
 export function htmlUsageVelo(u) {
   if (!u || !u.n) return '';
-  return `<p class="aide">Sur ${u.n} sortie${u.n > 1 ? 's' : ''} avec les vitesses enregistrées : ${temps(u.tempsS)} de pédalage, ${km(u.distanceM)}, ${u.changements} changements.</p>
+  return `<p class="aide">Sur ${u.n} sortie${u.n > 1 ? 's' : ''} avec les vitesses ${u.nEstimees === u.n ? 'estimées' : 'enregistrées'}${u.nEstimees && u.nEstimees < u.n ? ` (dont ${u.nEstimees} estimée${u.nEstimees > 1 ? 's' : ''} avec la vitesse et la cadence)` : ''} : ${temps(u.tempsS)} de pédalage, ${km(u.distanceM)}, ${u.changements} changements.</p>
     <h4 class="sous-titre">Pignons (petit → gros)</h4>
     <div class="usage">${lignesUsage(u.pignons, u.tempsS, couleurPignon)}</div>
     ${u.nonUtilises.length ? `<p class="aide">Jamais utilisés : ${u.nonUtilises.map((d) => `<b>${d}</b>`).join(', ')}.</p>` : ''}
     ${u.plateaux.length ? `<h4 class="sous-titre">Plateaux</h4><div class="usage">${lignesUsage(u.plateaux, u.tempsS, (k, n) => (k === n - 1 ? 'var(--accent)' : 'var(--objectif)'))}</div>` : ''}
-    <p class="bloc-note">Les pignons les plus usés sont ceux où la barre est longue : utile pour décider quand changer la cassette et la chaîne. Temps compté seulement entre deux points enregistrés à moins de 10 s l'un de l'autre.</p>`;
+    <p class="bloc-note">Les pignons les plus usés sont ceux où la barre est longue : utile pour décider quand changer la cassette et la chaîne. ${u.nEstimees ? 'Les sorties estimées (sans transmission électronique) peuvent se tromper d\'un pignon. ' : ''}Temps compté seulement entre deux points enregistrés à moins de 10 s l'un de l'autre.</p>`;
 }

@@ -275,12 +275,12 @@ export function profilPassage(pts, passage, n = 60) {
 
 // ---- Usage des vitesses par sortie, puis par vélo ----
 
-export const VERSION_VITESSES = 1;
+export const VERSION_VITESSES = 2; // 2 : rapports estimés pour les vélos sans transmission électronique
 
 /** Signature de la transmission d'un vélo : si elle change, les résumés gardés sont refaits */
 export const signatureTransmission = (velo) => [
   texteDents(listeDents(velo?.plateaux)), texteDents(listeDents(velo?.cassetteRoute)), texteDents(listeDents(velo?.cassetteHT)),
-  velo?.numerotation === 'grand' ? 'g' : 'p',
+  velo?.numerotation === 'grand' ? 'g' : 'p', velo?.tourRoueMm ?? '', velo?.largeurReelleMm ?? velo?.largeurMm ?? '',
 ].join('|');
 
 /**
@@ -314,11 +314,12 @@ export function resumeVitessesSortie(pts, changements, t0Ms, config, signature) 
  */
 export function usageVelo(sorties, velo) {
   const plateaux = new Map(); const pignons = new Map();
-  let n = 0; let tempsS = 0; let distanceM = 0; let changements = 0;
+  let n = 0; let nEstimees = 0; let tempsS = 0; let distanceM = 0; let changements = 0;
   for (const s of sorties) {
     const v = s.vitesses;
     if (!v || !v.r?.length) continue;
     n++; changements += v.nb ?? 0;
+    if (v.estime) nEstimees++;
     for (const [avant, arriere, t, , d] of v.r) {
       tempsS += t; distanceM += d;
       const p = pignons.get(arriere) ?? { dents: arriere, tempsS: 0, distanceM: 0 };
@@ -330,5 +331,91 @@ export function usageVelo(sorties, velo) {
   const connus = croissant([...new Set([...cassettes, ...pignons.keys()])]);
   const nonUtilises = connus.filter((d) => !pignons.has(d));
   const trier = (m) => [...m.values()].sort((a, b) => a.dents - b.dents);
-  return { n, tempsS, distanceM, changements, plateaux: trier(plateaux), pignons: trier(pignons), nonUtilises, connus };
+  return { n, nEstimees, tempsS, distanceM, changements, plateaux: trier(plateaux), pignons: trier(pignons), nonUtilises, connus };
+}
+
+// ---- Estimation sans transmission électronique (vitesse ÷ cadence) ----
+// Rapport R = vitesse / (cadence × tour de roue) = plateau ÷ pignon. On cherche la paire (plateau, pignon)
+// la plus proche ; approximatif (vitesse GPS, tour de roue réel, chaîne croisée…), impossible en roue libre.
+
+export const ECART_MAX_ESTIMATION = 0.05; // écart relatif maximal entre R mesuré et le rapport retenu
+export const CADENCE_MIN_ESTIMATION = 40; // tr/min
+export const VITESSE_MIN_ESTIMATION_MS = 1.5; // 5,4 km/h
+
+/** Peut-on estimer les rapports de cette sortie ? (cadence, vélo avec plateaux, cassette et tour de roue, pas en virtuel) */
+export function estimationPossible(pts, config) {
+  return !config.virtuel && !!config.tourRoueM && config.plateaux.length >= 1 && config.pignons.length >= 2
+    && pts.filter((p) => p.cadence > 0 && p.vitesseMs > 0).length >= 30;
+}
+
+const mediane = (liste) => { const t = [...liste].sort((a, b) => a - b); return t[Math.floor(t.length / 2)]; };
+
+/**
+ * Changements de vitesse estimés, au même format que changementsVitesse(), à passer à appliquerRapports.
+ * Les points sans cadence (roue libre) gardent le dernier rapport estimé.
+ * @param {number} t0Ms  heure du premier point (pts[i].tS est relatif à lui)
+ * @returns {object[]}  [] si rien d'exploitable
+ */
+export function estimerChangements(pts, config, t0Ms) {
+  if (!estimationPossible(pts, config)) return [];
+  const { plateaux, pignons, tourRoueM } = config;
+  const candidats = [];
+  for (const a of plateaux) {
+    for (const p of pignons) {
+      const croise = plateaux.length > 1 && pignons.length > 3
+        && ((a === plateaux[plateaux.length - 1] && pignons.indexOf(p) >= pignons.length - 2) || (a === plateaux[0] && pignons.indexOf(p) < 2));
+      candidats.push({ avant: a, arriere: p, rapport: a / p, biais: (croise ? 0.02 : 0) - (a === plateaux[plateaux.length - 1] ? 0.004 : 0) });
+    }
+  }
+  // R mesuré, lissé par la médiane de 5 points de pédalage
+  const pedale = [];
+  pts.forEach((p, i) => { if (p.cadence >= CADENCE_MIN_ESTIMATION && p.vitesseMs >= VITESSE_MIN_ESTIMATION_MS) pedale.push({ i, R: (p.vitesseMs * 60) / (p.cadence * tourRoueM) }); });
+  const etats = pedale.map((x, k) => {
+    const R = mediane(pedale.slice(Math.max(0, k - 2), k + 3).map((y) => y.R));
+    let meilleur = null;
+    for (const c of candidats) {
+      const ecart = Math.abs(Math.log(R / c.rapport));
+      const score = ecart + c.biais;
+      if (!meilleur || score < meilleur.score) meilleur = { c, score, ecart };
+    }
+    return meilleur && meilleur.ecart <= ECART_MAX_ESTIMATION ? { i: x.i, c: meilleur.c } : null;
+  });
+  // Filtre de mode sur 5 états (évite les allers-retours d'un point)
+  const cle = (e) => (e ? `${e.c.avant}x${e.c.arriere}` : null);
+  const lisse = etats.map((e, k) => {
+    const voisins = etats.slice(Math.max(0, k - 2), k + 3).filter(Boolean);
+    if (!voisins.length) return null;
+    const n = new Map();
+    for (const v of voisins) n.set(cle(v), (n.get(cle(v)) ?? 0) + 1);
+    let top = null;
+    for (const [c, m] of n) if (!top || m > top.m || (m === top.m && c === cle(e))) top = { c, m };
+    return voisins.find((v) => cle(v) === top.c);
+  });
+  const res = [];
+  let precedent = null;
+  for (const e of lisse) {
+    if (!e) continue;
+    if (precedent && precedent.c.avant === e.c.avant && precedent.c.arriere === e.c.arriere) continue;
+    res.push({
+      tMs: t0Ms + pts[e.i].tS * 1000,
+      avantNum: plateaux.indexOf(e.c.avant) + 1, avantDents: e.c.avant,
+      arriereNum: pignons.indexOf(e.c.arriere) + 1, arriereDents: e.c.arriere,
+      changeAvant: !!precedent && precedent.c.avant !== e.c.avant,
+      changeArriere: !!precedent && precedent.c.arriere !== e.c.arriere,
+      estime: true,
+    });
+    precedent = e;
+  }
+  return res;
+}
+
+/**
+ * Les changements de vitesse d'une sortie : ceux du fichier (transmission électronique), sinon estimés.
+ * @returns {{changements: object[], estime: boolean}}
+ */
+export function changementsDeLaSortie(evenements, pts, config, t0Ms) {
+  const reels = changementsVitesse(evenements ?? []);
+  if (reels.length) return { changements: reels, estime: false };
+  const estimes = estimerChangements(pts, config, t0Ms);
+  return { changements: estimes, estime: estimes.length > 0 };
 }

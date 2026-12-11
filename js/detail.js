@@ -27,7 +27,7 @@ import { telecharger } from './sauvegarde.js';
 import { htmlBoutonImage, htmlBlocImage, installerImageSortie } from './partage-sortie.js';
 import { htmlBlocPhotos, installerPhotos, fermerVisionneuse } from './photos-ui.js';
 import { libererPhotos, urlPhoto } from './photos.js';
-import { changementsVitesse, configTransmission, appliquerRapports, resumeTransmission } from './transmission.js';
+import { changementsDeLaSortie, configTransmission, appliquerRapports, resumeTransmission } from './transmission.js';
 import { htmlBlocTransmission, installerTransmission, texteCurseurRapport } from './transmission-ui.js';
 
 const COLONNES_COURBE = 300; // points dessinés par courbe (moyenne par colonne)
@@ -724,14 +724,16 @@ export async function afficherDetail(page, id, toast = () => {}) {
   const velo = velos.find((v) => v.id === s.veloId) ?? null;
   let transmission = null;
   let noteTransmission = '';
-  const changements = pts.length ? changementsVitesse(evenements) : [];
+  const configT = configTransmission(velo, s);
+  const { changements, estime: rapportsEstimes } = pts.length ? changementsDeLaSortie(evenements, pts, configT, debutPtsMs) : { changements: [], estime: false };
   if (changements.length) {
-    const config = configTransmission(velo, s);
+    const config = configT;
     const lu = appliquerRapports(pts, changements, debutPtsMs, config);
     const r = lu.avecDonnees ? resumeTransmission(pts, changements, config) : null;
     if (r) {
       transmission = { r, lu, config };
-      if (!lu.dentsDuFichier) noteTransmission = `Le compteur n'envoie que les numéros de vitesse : les dents viennent de la cassette et des plateaux du vélo (Profil), en comptant le pignon 1 comme le ${config.sens === 'grand' ? 'plus gros' : 'plus petit'}. Vérifie avec ce que ton compteur affichait ; sinon change la numérotation dans le vélo.`;
+      if (rapportsEstimes) noteTransmission = "Pas de transmission électronique : les rapports sont estimés avec la vitesse, la cadence et le tour de roue du vélo (Profil). C'est approximatif (une vitesse GPS, un pneu plus ou moins gonflé…) : le pignon peut être décalé d'un cran, et rien n'est estimé en roue libre.";
+      else if (!lu.dentsDuFichier) noteTransmission = `Le compteur n'envoie que les numéros de vitesse : les dents viennent de la cassette et des plateaux du vélo (Profil), en comptant le pignon 1 comme le ${config.sens === 'grand' ? 'plus gros' : 'plus petit'}. Vérifie avec ce que ton compteur affichait ; sinon change la numérotation dans le vélo.`;
       else if (!config.tourRoueM && !config.virtuel) noteTransmission = 'Donne la largeur des pneus du vélo (Profil) pour voir le développement en mètres.';
     }
   }
@@ -760,7 +762,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
     s.source === 'strava' && !s.sansTrace && s.format === 'fit' ? "Fichier FIT récupéré dans l'archive Strava." : '',
     s.nbPoints ? `${nombre(s.nbPoints)} points enregistrés${intervalleS ? `, le plus souvent toutes les ${intervalleS} s` : ''}.` : '',
     erreur ? `Fichier d'origine illisible : ${echapper(erreur)}.` : '',
-    !changements.length && velo?.plateaux?.length && familleSortie(s).cle === 'sport-2' && pts.length ? "Aucun changement de vitesse dans ce fichier (le compteur n'a pas reçu la transmission électronique ?)." : '',
+    !changements.length && velo?.plateaux?.length && familleSortie(s).cle === 'sport-2' && pts.length ? "Aucun changement de vitesse dans ce fichier (pas de transmission électronique reliée au compteur) et rapports non estimables : il faut un capteur de cadence, la cassette et la largeur des pneus du vélo (Profil)." : '',
     changements.length && !transmission ? "Le compteur donne seulement les numéros de vitesses : renseigne les plateaux et la cassette du vélo (Profil) pour les voir." : '',
   ].filter(Boolean).join(' ');
 
@@ -792,7 +794,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   ${s.course ? htmlBlocCourse(s.course) : ''}
   ${blocChiffres(grilleChiffres(s, charge, pts, estimee), s, replisEtat.chiffres)}
   ${courbes.html ? blocCourbesRepliable(courbes, replisEtat.courbes) : ''}
-  ${transmission ? htmlBlocTransmission(transmission.r, pts, htmlRepli, { note: noteTransmission }) : ''}
+  ${transmission ? htmlBlocTransmission(transmission.r, pts, htmlRepli, { note: noteTransmission, estime: rapportsEstimes }) : ''}
   ${avecGps && !estWorkoutVirtuel(s) ? '<section class="carte bloc" id="bloc-segments-sortie"></section>' : ''}
   <section class="carte bloc" id="bloc-meme-parcours" hidden></section>
   ${puissanceReelle ? blocPuissances(s, efforts, recordsTous, intervalleS, profil.poidsKg, ftpApres, ftpAvant) : ''}

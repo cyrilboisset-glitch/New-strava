@@ -1919,6 +1919,17 @@ async function texteToast(page) {
       // puce « Rapport » sur la carte (le FIT fabriqué n'a pas de GPS : la puce est pâle, légende absente)
       // (le FIT fabriqué n'a pas de GPS : pas de carte ; la puce « Rapport » n'existe que s'il y a des vitesses, vérifié dans test-transmission.mjs)
 
+      // sans transmission électronique : rapports estimés (vitesse ÷ cadence), marqués « ≈ estimé »
+      const fitSans = fauxFitVitesses([], 'champs', { debutMs: debutVit + 86400000, serie: 98766 });
+      await page.click('#onglet-sorties');
+      await page.setInputFiles('#champ-fichier', { name: 'sans-vitesses.fit', mimeType: 'application/octet-stream', buffer: Buffer.from(fitSans) });
+      await texteToast(page);
+      const idSans = await page.evaluate(async () => (await (await import('./js/db.js')).toutesLesSorties()).find((x) => String(x.id).startsWith('98766'))?.id ?? null);
+      await page.evaluate((id) => { location.hash = `#sortie=${encodeURIComponent(id)}`; }, idSans);
+      await page.waitForSelector('#page-detail #bloc-transmission', { timeout: 10000 });
+      const txtEst = await page.textContent('#bloc-transmission');
+      verif('sans transmission électronique : rapports estimés (≈ estimé, note)', txtEst.includes('≈ estimé') && /estimés avec la vitesse, la cadence/.test(txtEst), txtEst.replace(/\s+/g, ' ').slice(0, 300));
+
       // segment : deux passages (40-140 s et 300-400 s) -> vitesses et comparaison
       const idSeg = await page.evaluate(async ([id]) => {
         const db = await import('./js/db.js');
