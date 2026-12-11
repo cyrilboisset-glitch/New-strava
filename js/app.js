@@ -25,7 +25,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.16 · photos et récap de l\'année';
+export const VERSION_APPLI = '0.39.17 · vitesses et développement';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));

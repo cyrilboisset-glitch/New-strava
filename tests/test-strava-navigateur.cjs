@@ -1863,6 +1863,62 @@ async function texteToast(page) {
   }, anneeRecap);
   verif('1er janvier : bandeau de l\'accueil, récapitulatif ouvert d\'office une seule fois ; plus de bandeau en mars', ouvertDoffice.bandeau && ouvertDoffice.ouvert && !ouvertDoffice.rouvert && ouvertDoffice.horsSaison === '', JSON.stringify(ouvertDoffice));
 
+  // 3 ter. Vitesses (Wheeltop) : vélo avec plateaux / cassettes, FIT avec changements de vitesse
+  {
+    const { fauxFitVitesses, DEBUT_VITESSES } = await import('./faux-fit-vitesses.mjs');
+    await page.click('#onglet-profil');
+    await page.waitForSelector('#bloc-velos [data-action="ajouter"]');
+    await page.click('#bloc-velos [data-action="ajouter"]');
+    await page.fill('.velo-form input[name="nom"]', 'Og evkin');
+    await page.fill('.velo-form input[name="largeurMm"]', '28');
+    await page.fill('.velo-form input[name="largeurReelleMm"]', '30');
+    await page.fill('.velo-form input[name="plateaux"]', '50, 34');
+    await page.selectOption('.velo-form .preset-cassette[data-cible="cassetteRoute"]', { index: 1 }).catch(() => {});
+    await page.fill('.velo-form input[name="cassetteRoute"]', '11-12-13-14-15-17-19-21-24-27-30-34');
+    await page.fill('.velo-form input[name="cassetteHT"]', '11-12-13-14-15-16-18-20-22-25-28-32');
+    await page.check('.velo-form input[name="parDefaut"]');
+    await page.click('.velo-form button[type="submit"]');
+    await texteToast(page);
+    const veloEnreg = await page.evaluate(async () => (await (await import('./js/profil.js')).lireVelos()).find((v) => v.nom === 'Og evkin'));
+    verif('vélo : plateaux, cassettes et largeurs enregistrés', veloEnreg && JSON.stringify(veloEnreg.plateaux) === '[34,50]' && veloEnreg.cassetteRoute?.length === 12 && veloEnreg.cassetteHT?.length === 12 && veloEnreg.largeurReelleMm === 30, JSON.stringify(veloEnreg));
+    const ligneVelo = await page.$$eval('#bloc-velos .velo', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ')).find((t) => t.includes('Og evkin')));
+    verif('liste des vélos : transmission résumée', /plateaux 50\/34/.test(ligneVelo) && /cassette 11-34/.test(ligneVelo) && /home trainer 11-32/.test(ligneVelo), ligneVelo);
+    await page.click('#bloc-velos .velo:has-text("Og evkin") [data-action="modifier"]');
+    verif('formulaire : plateaux relus', (await page.inputValue('.velo-form input[name="plateaux"]')).replace(/\s/g, '') === '50,34', await page.inputValue('.velo-form input[name="plateaux"]'));
+    await page.click('.velo-form button[type="submit"]');
+    await texteToast(page);
+
+    const debutVit = DEBUT_VITESSES + 86400000 * 3;
+    const evts = (t0) => [
+      { t: 0, evt: 43, avantNum: 2, avantDents: 50, arriereNum: 6, arriereDents: 17 }, { t: 100, evt: 43, avantNum: 2, avantDents: 50, arriereNum: 7, arriereDents: 21 },
+      { t: 300, evt: 42, avantNum: 1, avantDents: 34, arriereNum: 8, arriereDents: 24 }, { t: 350, evt: 42, avantNum: 2, avantDents: 50, arriereNum: 5, arriereDents: 15 },
+    ];
+    const infosFit = fauxFitVitesses(evts(debutVit), 'champs', { debutMs: debutVit, serie: 98765 });
+    await page.click('#onglet-sorties');
+    await page.setInputFiles('#champ-fichier', { name: 'wheeltop.fit', mimeType: 'application/octet-stream', buffer: Buffer.from(infosFit) });
+    await texteToast(page);
+    await page.waitForSelector('a.sortie');
+    const idVit = await page.evaluate(async () => {
+      const toutes = await (await import('./js/db.js')).toutesLesSorties();
+      return toutes.filter((x) => x.serie === 98765 || String(x.id).includes('98765')).map((x) => x.id)[0] ?? null;
+    });
+    verif('FIT avec vitesses importé', !!idVit, String(idVit));
+    if (idVit) {
+      await page.evaluate((id) => { location.hash = `#sortie=${encodeURIComponent(id)}`; }, idVit);
+      await page.waitForSelector('#page-detail #bloc-transmission', { timeout: 10000 });
+      await page.waitForFunction(() => !document.documentElement.dataset.transition);
+      const txt = await page.textContent('#bloc-transmission');
+      verif('bloc Transmission : changements et rapport le plus utilisé', /changement/i.test(txt) && /50×/.test(txt), txt.replace(/\s+/g, ' ').slice(0, 300));
+      verif('bloc Transmission : grille des rapports', (await page.$$('#bloc-transmission .case-rapport')).length >= 3);
+      const details = await page.$('#bloc-transmission details'); if (details) await page.evaluate(() => { document.querySelector('#bloc-transmission details').open = true; });
+      await page.click('#bloc-transmission [data-arriere]');
+      verif('toucher un pignon : détail affiché', (await page.textContent('#detail-rapport')).trim().length > 10, await page.textContent('#detail-rapport'));
+      verif('courbe « Rapport » présente', await page.evaluate(() => /Rapport/.test(document.querySelector('.courbes')?.textContent ?? '')));
+      await page.evaluate(() => { const b = document.querySelector('#bloc-transmission'); b.scrollIntoView(); });
+      await page.screenshot({ path: path.join(CAPTURES, 'transmission.png'), fullPage: true });
+    }
+  }
+
   verif('aucune erreur dans la console', erreursConsole.length === 0, erreursConsole.join(' | '));
   await browser.close();
   srv.close();

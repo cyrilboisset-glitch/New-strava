@@ -3,7 +3,7 @@
 // Changer VERSION à chaque mise en ligne pour que le téléphone se mette à jour.
 import { deposerPartage } from './js/db.js';
 
-const VERSION = '0.39.16';
+const VERSION = '0.39.17';
 const CACHE = `mes-sorties-${VERSION}`;
 const FICHIERS = [
   './', 'index.html', 'manifest.webmanifest',
@@ -12,7 +12,7 @@ const FICHIERS = [
   'js/analyse.js', 'js/detail.js', 'js/fichier.js', 'js/format.js', 'js/profil.js', 'js/reglages.js',
   'js/icones.js', 'js/progres.js', 'js/sauvegarde.js', 'js/stats.js', 'js/velos.js', 'js/vue3d.js', 'js/segments.js', 'js/segments-calc.js',
   'js/carte-statique.js', 'js/couleurs-trace.js', 'js/objectifs.js', 'js/parcours.js', 'js/puissance-estimee.js',
-  'js/routage.js', 'js/traces.js', 'js/vent.js', 'js/pression-pneus.js', 'js/saisie.js', 'js/course-vct.js', 'js/course-ui.js', 'js/saisie-ui.js', 'js/sauvegarde-auto.js', 'js/sauvegarde-auto-ui.js', 'js/lieux.js', 'js/image-sortie.js', 'js/partage-sortie.js', 'js/mannequin.js', 'js/photos.js', 'js/photos-ui.js', 'js/recap.js', 'js/recap-ui.js',
+  'js/routage.js', 'js/traces.js', 'js/vent.js', 'js/pression-pneus.js', 'js/saisie.js', 'js/course-vct.js', 'js/course-ui.js', 'js/saisie-ui.js', 'js/sauvegarde-auto.js', 'js/sauvegarde-auto-ui.js', 'js/lieux.js', 'js/image-sortie.js', 'js/partage-sortie.js', 'js/mannequin.js', 'js/photos.js', 'js/photos-ui.js', 'js/recap.js', 'js/recap-ui.js', 'js/transmission.js', 'js/transmission-ui.js',
   'vendor/jszip.min.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'fonts/barlow-condensed-latin-500-normal.woff2',
   'fonts/barlow-condensed-latin-600-normal.woff2',

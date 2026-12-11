@@ -27,6 +27,8 @@ import { telecharger } from './sauvegarde.js';
 import { htmlBoutonImage, htmlBlocImage, installerImageSortie } from './partage-sortie.js';
 import { htmlBlocPhotos, installerPhotos, fermerVisionneuse } from './photos-ui.js';
 import { libererPhotos, urlPhoto } from './photos.js';
+import { changementsVitesse, configTransmission, appliquerRapports, resumeTransmission } from './transmission.js';
+import { htmlBlocTransmission, installerTransmission, texteCurseurRapport } from './transmission-ui.js';
 
 const COLONNES_COURBE = 300; // points dessinés par courbe (moyenne par colonne)
 
@@ -38,6 +40,8 @@ const SERIES = [
   { champ: 'puissanceEstimeeW', titre: 'Puissance estimée', unite: 'W', dec: 0, couleur: 'var(--puissance)', depuisZero: true, estimee: true },
   { champ: 'fc', titre: 'Fréquence cardiaque', unite: 'bpm', dec: 0, couleur: 'var(--cardio)', depuisZero: false },
   { champ: 'cadence', titre: 'Cadence', unite: 'tr/min', dec: 0, couleur: 'var(--texte-2)', depuisZero: true },
+  // vitesse engagée (plateau × pignon), pour les compteurs reliés à une transmission électronique
+  { champ: 'rapport', titre: 'Rapport', unite: '', dec: 2, couleur: 'var(--objectif)', depuisZero: false, texte: texteCurseurRapport, sansMoyenne: true },
 ];
 
 
@@ -214,7 +218,7 @@ function blocCourbes(pts, axe) {
   if (!series.length || pts.length < 2) return { html: '', series };
   const html = series.map((serie) => {
     const { svg, haut, bas } = courbeSvg(pts, axe.x, { ...serie, pentes: axe.enDistance });
-    const moy = serie.champ === 'altitudeM' ? null : moyenneSerie(pts, serie);
+    const moy = serie.champ === 'altitudeM' || serie.sansMoyenne ? null : moyenneSerie(pts, serie);
     const defaut = moy != null ? `moy. ${nombre(moy, serie.dec)} ${serie.unite}` : '';
     return `
     <div class="courbe" data-champ="${serie.champ}">
@@ -281,7 +285,7 @@ function installerCurseur(page, pts, axe, series, marqueur, vers3d) {
       curseur.hidden = false;
       curseur.style.left = gauche;
       const v = p[serie.champ];
-      c.querySelector('.courbe-valeur').textContent = typeof v === 'number' ? `${nombre(v * (serie.facteur ?? 1), serie.dec)} ${serie.unite}` : '–';
+      c.querySelector('.courbe-valeur').textContent = serie.texte ? serie.texte(p) : typeof v === 'number' ? `${nombre(v * (serie.facteur ?? 1), serie.dec)} ${serie.unite}` : '–';
     });
     position.textContent = `${km(p.distanceM)} km · ${chrono(p.tS)}`;
     if (marqueur && typeof p.lat === 'number') {
@@ -675,12 +679,16 @@ export async function afficherDetail(page, id, toast = () => {}) {
   const fichier = await lireFichier(id);
   let pts = [];
   let tours = [];
+  let evenements = [];
+  let debutPtsMs = 0;
   let erreur = null;
   if (fichier) {
     try {
       const d = await decoderFichier(fichier);
       pts = pointsDetail(d.records);
       tours = d.tours;
+      evenements = d.evenements ?? [];
+      for (const r of d.records) if (r.horodatage instanceof Date && (!debutPtsMs || +r.horodatage < debutPtsMs)) debutPtsMs = +r.horodatage;
     } catch (e) {
       erreur = e.message;
       console.warn('Fichier illisible', id, e);
@@ -711,6 +719,21 @@ export async function afficherDetail(page, id, toast = () => {}) {
   const ftpAvant = puissanceReelle ? estimerFtp(toutesAvec, s.debut - 1) : null;
   const fcSec = parSeconde(pts, 'fc').filter((v) => v > 0);
   const intervalleS = intervalleTypiqueS(pts);
+  // Transmission : position des vitesses relevée par le compteur (groupe électronique), posée sur les points
+  const velo = velos.find((v) => v.id === s.veloId) ?? null;
+  let transmission = null;
+  let noteTransmission = '';
+  const changements = pts.length ? changementsVitesse(evenements) : [];
+  if (changements.length) {
+    const config = configTransmission(velo, s);
+    const lu = appliquerRapports(pts, changements, debutPtsMs, config);
+    const r = lu.avecDonnees ? resumeTransmission(pts, changements, config) : null;
+    if (r) {
+      transmission = { r, lu, config };
+      if (!lu.dentsDuFichier) noteTransmission = `Le compteur n'envoie que les numéros de vitesse : les dents viennent de la cassette et des plateaux du vélo (Profil), en comptant le pignon 1 comme le ${config.sens === 'grand' ? 'plus gros' : 'plus petit'}. Vérifie avec ce que ton compteur affichait ; sinon change la numérotation dans le vélo.`;
+      else if (!config.tourRoueM && !config.virtuel) noteTransmission = 'Donne la largeur des pneus du vélo (Profil) pour voir le développement en mètres.';
+    }
+  }
   const courbes = blocCourbes(pts, axe);
   const d = new Date(s.debut);
   const nbRecords = (await recordsDesSorties().catch(() => new Map())).get(s.id) ?? 0;
@@ -736,6 +759,8 @@ export async function afficherDetail(page, id, toast = () => {}) {
     s.source === 'strava' && !s.sansTrace && s.format === 'fit' ? "Fichier FIT récupéré dans l'archive Strava." : '',
     s.nbPoints ? `${nombre(s.nbPoints)} points enregistrés${intervalleS ? `, le plus souvent toutes les ${intervalleS} s` : ''}.` : '',
     erreur ? `Fichier d'origine illisible : ${echapper(erreur)}.` : '',
+    !changements.length && velo?.plateaux?.length && familleSortie(s).cle === 'sport-2' && pts.length ? "Aucun changement de vitesse dans ce fichier (le compteur n'a pas reçu la transmission électronique ?)." : '',
+    changements.length && !transmission ? "Le compteur donne seulement les numéros de vitesses : renseigne les plateaux et la cassette du vélo (Profil) pour les voir." : '',
   ].filter(Boolean).join(' ');
 
   page.innerHTML = `
@@ -766,6 +791,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   ${s.course ? htmlBlocCourse(s.course) : ''}
   ${blocChiffres(grilleChiffres(s, charge, pts, estimee), s, replisEtat.chiffres)}
   ${courbes.html ? blocCourbesRepliable(courbes, replisEtat.courbes) : ''}
+  ${transmission ? htmlBlocTransmission(transmission.r, pts, htmlRepli, { note: noteTransmission }) : ''}
   ${avecGps && !estWorkoutVirtuel(s) ? '<section class="carte bloc" id="bloc-segments-sortie"></section>' : ''}
   <section class="carte bloc" id="bloc-meme-parcours" hidden></section>
   ${puissanceReelle ? blocPuissances(s, efforts, recordsTous, intervalleS, profil.poidsKg, ftpApres, ftpAvant) : ''}
@@ -779,6 +805,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   </div>` : ''}`;
 
   installerRenommer(page, s, d, nbRecords, toast);
+  { const blocT = page.querySelector('#bloc-transmission'); if (blocT) { suivreReplis(blocT); installerTransmission(blocT, transmission.r); } }
   installerReplisMemorises(page, replisEtat);
   { const blocCourse = page.querySelector('#bloc-course'); if (blocCourse) suivreReplis(blocCourse); }
   let marqueur = null;

@@ -66,7 +66,13 @@ const PROFIL = {
     45: ['fluiditeGauche', 2], 46: ['fluiditeDroite', 2],
     73: ['vitesseMs', 1000], 78: ['altitudeM', 5, 500],
   } },
-  21: { nom: 'event', champs: { 253: ['horodatage', DATE], 0: ['evenement'], 1: ['typeEvenement'] } },
+  // Événements : 42 = changement de plateau (front_gear_change), 43 = changement de pignon (rear_gear_change).
+  // Selon le compteur, la position des vitesses est dans les champs 9 à 12 (numéros et nombres de dents)
+  // ou compactée dans « data » (champ 3 : octet 0 = n° de pignon, 1 = dents du pignon, 2 = n° de plateau, 3 = dents du plateau).
+  21: { nom: 'event', champs: {
+    253: ['horodatage', DATE], 0: ['evenement'], 1: ['typeEvenement'], 3: ['donnee'],
+    9: ['avantNum'], 10: ['avantDents'], 11: ['arriereNum'], 12: ['arriereDents'],
+  } },
   23: { nom: 'device_info', champs: {
     2: ['fabricant'], 4: ['produit'], 5: ['versionLogiciel', 100],
   } },
