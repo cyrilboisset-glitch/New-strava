@@ -1,6 +1,6 @@
 // Sauvegarde complète dans un zip (sorties, fichiers d'origine, réglages),
 // et restauration de ce zip (par « Importer un fichier »).
-import { toutesLesSorties, lireFichier, sortieExiste, enregistrerSortie, lireReglage, ecrireReglage } from './db.js';
+import { toutesLesSorties, lireFichier, sortieExiste, enregistrerSortie, lireReglage, ecrireReglage, ecrireFichier } from './db.js';
 
 export const NOM_INDEX = 'sauvegarde-mes-sorties.json';
 const FORMAT = 'mes-sorties';
@@ -53,7 +53,16 @@ export async function creerSauvegarde(progression = () => {}) {
       fichier = { chemin: `fichiers/${nomSur(s.id)}.${format}${f.gzip ? '.gz' : ''}`, format, gzip: !!f.gzip };
       zip.file(fichier.chemin, f.octets);
     }
-    index.sorties.push({ resume: s, fichier });
+    // photos de la sortie (déjà en JPEG : rangées sans compression)
+    const photos = [];
+    for (const p of s.photos ?? []) {
+      const fp = await lireFichier(p.id);
+      if (!fp?.octets) continue;
+      const chemin = `photos/${nomSur(p.id)}.jpg`;
+      zip.file(chemin, fp.octets, { compression: 'STORE' });
+      photos.push({ id: p.id, chemin });
+    }
+    index.sorties.push({ resume: s, fichier, ...(photos.length ? { photos } : {}) });
   }
   zip.file(NOM_INDEX, JSON.stringify(index));
   progression('Compression…');
@@ -90,7 +99,7 @@ export async function restaurerSauvegarde(zip, bilan, connues, progression = () 
     if (index.reglages?.[cle] && (await lireReglage(cle)) == null) await ecrireReglage(cle, index.reglages[cle]);
   }
   let i = 0;
-  for (const { resume, fichier } of index.sorties) {
+  for (const { resume, fichier, photos } of index.sorties) {
     progression(`Restauration : ${++i} / ${index.sorties.length}`);
     if (!resume?.id || !resume.debut) { bilan.ignores++; continue; }
     if (await sortieExiste(resume.id) || connues.some((c) => Math.abs(c.debut - resume.debut) < ECART_DOUBLON_MS)) {
@@ -100,6 +109,17 @@ export async function restaurerSauvegarde(zip, bilan, connues, progression = () 
     const entree = fichier && zip.file(fichier.chemin);
     const octets = entree ? await entree.async('arraybuffer') : null;
     if (fichier && !octets) bilan.erreurs.push(`${fichier.chemin} : absent de la sauvegarde`);
+    // photos : celles absentes du zip sont retirées de la liste de la sortie
+    if (resume.photos?.length) {
+      const trouvees = new Set();
+      for (const p of photos ?? []) {
+        const e = p?.chemin && zip.file(p.chemin);
+        if (!e) continue;
+        await ecrireFichier({ id: p.id, octets: await e.async('arraybuffer'), format: 'jpg', type: 'image/jpeg' });
+        trouvees.add(p.id);
+      }
+      resume.photos = resume.photos.filter((p) => trouvees.has(p.id));
+    }
     await enregistrerSortie(resume, octets, octets ? { format: fichier.format, gzip: fichier.gzip } : null);
     connues.push({ id: resume.id, debut: resume.debut });
     bilan.nouvelles++;

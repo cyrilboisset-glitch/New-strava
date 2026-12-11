@@ -7,7 +7,8 @@ import { pointsDetail } from './analyse.js';
 import {
   decouperSegment, trouverPassages, bboxCompatible, detecterMontees, detecterSprints, classer, dejaCouvert, recordsParSortie,
 } from './segments-calc.js';
-import { lireProfil, wKg } from './profil.js';
+import { lireProfil, wKg, lireVelos } from './profil.js';
+import { analyserVitessesPassages, htmlVitessesSegment } from './transmission-segments.js';
 import { nombre, km, chrono, echapper, fmtDate, htmlRepli, suivreReplis } from './format.js';
 import { htmlCarteStatique, retirerCarte } from './carte-statique.js';
 import { creerVue3d, construireTrace } from './vue3d.js';
@@ -589,6 +590,14 @@ export async function afficherSegment(page, id, toast) {
   const rangs = classer(passages);
   const record = passages.length ? [...passages].sort((a, b) => a.dureeS - b.dureeS)[0] : null;
 
+  let etatVit = 'repos';
+  const resumeVit = () => (etatVit?.resultats ? `${etatVit.resultats.length} passage${etatVit.resultats.length > 1 ? 's' : ''}` : etatVit?.encours ? 'analyse…' : 'à analyser');
+  const majVitesses = () => {
+    const bloc = page.querySelector('#bloc-vitesses-segment');
+    if (!bloc) return;
+    bloc.querySelector('.repli-contenu').innerHTML = htmlVitessesSegment(etatVit);
+    bloc.querySelector('.repli-resume').textContent = resumeVit();
+  };
   const rendre = () => {
     const tries = [...passages].sort(etatPage.tri === 'temps' ? (a, b) => a.dureeS - b.dureeS : (a, b) => b.debut - a.debut);
     page.innerHTML = `
@@ -619,13 +628,29 @@ export async function afficherSegment(page, id, toast) {
         : '<p class="aide">Aucun passage trouvé.</p>'}
       <p class="bloc-note">Temps écoulé entre le départ et l'arrivée du segment, pauses comprises (comme Strava). Avec un point toutes les 8 s, l'heure de passage est calculée entre deux points.</p>
     </section>
+    ${passages.length ? `<section class="carte bloc" id="bloc-vitesses-segment">${htmlRepli('vitesses-segment', '⚙️ Vitesses sur ce segment', resumeVit(), htmlVitessesSegment(etatVit))}</section>` : ''}
     <div class="synchro-actions">
       <button class="btn secondaire" type="button" data-action="renommer">Renommer</button>
       <button class="btn secondaire danger" type="button" data-action="supprimer">Supprimer le segment</button>
     </div>`;
   };
   rendre();
+  suivreReplis(page);
+  page.onchange = (e) => {
+    const c = e.target.closest('[data-vit]');
+    if (c && etatVit?.resultats) { etatVit[c.dataset.vit] = c.value; majVitesses(); }
+  };
   page.onclick = async (e) => {
+    if (e.target.closest('[data-action="vitesses-analyser"]')) {
+      etatVit = { encours: true, fait: 0, total: 0 };
+      majVitesses();
+      try {
+        const r = await analyserVitessesPassages(passages, sorties, await lireVelos(), (fait, total) => { etatVit = { encours: true, fait, total }; majVitesses(); });
+        etatVit = { ...r, a: null, b: null };
+      } catch (err) { console.warn('Vitesses', err); etatVit = { resultats: [], sansVitesses: passages.length }; }
+      majVitesses();
+      return;
+    }
     const t = e.target.closest('[data-segments="tri"] button');
     if (t) { etatPage.tri = t.dataset.valeur; rendre(); return; }
     const a = e.target.closest('[data-action]')?.dataset.action;

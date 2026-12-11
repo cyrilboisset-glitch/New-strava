@@ -25,6 +25,10 @@ import { htmlCourbePuissance, RECORDS_AFFICHES } from './progres.js';
 import { gpxDepuisSortie, nomFichierGpx } from './routage.js';
 import { telecharger } from './sauvegarde.js';
 import { htmlBoutonImage, htmlBlocImage, installerImageSortie } from './partage-sortie.js';
+import { htmlBlocPhotos, installerPhotos, fermerVisionneuse } from './photos-ui.js';
+import { libererPhotos, urlPhoto } from './photos.js';
+import { changementsDeLaSortie, configTransmission, appliquerRapports, resumeTransmission } from './transmission.js';
+import { htmlBlocTransmission, installerTransmission, texteCurseurRapport } from './transmission-ui.js';
 
 const COLONNES_COURBE = 300; // points dessinés par courbe (moyenne par colonne)
 
@@ -36,17 +40,23 @@ const SERIES = [
   { champ: 'puissanceEstimeeW', titre: 'Puissance estimée', unite: 'W', dec: 0, couleur: 'var(--puissance)', depuisZero: true, estimee: true },
   { champ: 'fc', titre: 'Fréquence cardiaque', unite: 'bpm', dec: 0, couleur: 'var(--cardio)', depuisZero: false },
   { champ: 'cadence', titre: 'Cadence', unite: 'tr/min', dec: 0, couleur: 'var(--texte-2)', depuisZero: true },
+  // vitesse engagée (plateau × pignon), pour les compteurs reliés à une transmission électronique
+  { champ: 'rapport', titre: 'Rapport', unite: '', dec: 2, couleur: 'var(--objectif)', depuisZero: false, texte: texteCurseurRapport, sansMoyenne: true },
 ];
 
 
 let carte = null; // carte Leaflet affichée (à libérer en quittant la page)
 let vue3d = null; // vue 3D (boucle d'affichage à arrêter en quittant la page)
 let modeVue = 'carte'; // 'carte' ou '3d', gardé d'une sortie à l'autre
+let calquePhotos = null; // pastilles des photos sur la carte Leaflet
 let indexCurseur = null; // point de la sortie sous le curseur des courbes (création de segment)
 
 export function fermerDetail() {
   pleinEcran?.fermer(true);
   if (carte) { retirerCarte(carte); carte = null; }
+  calquePhotos = null;
+  fermerVisionneuse();
+  libererPhotos();
   traceCouleur = null;
   if (vue3d) { vue3d.detruire(); vue3d = null; }
   fermerApercuSegment();
@@ -208,7 +218,7 @@ function blocCourbes(pts, axe) {
   if (!series.length || pts.length < 2) return { html: '', series };
   const html = series.map((serie) => {
     const { svg, haut, bas } = courbeSvg(pts, axe.x, { ...serie, pentes: axe.enDistance });
-    const moy = serie.champ === 'altitudeM' ? null : moyenneSerie(pts, serie);
+    const moy = serie.champ === 'altitudeM' || serie.sansMoyenne ? null : moyenneSerie(pts, serie);
     const defaut = moy != null ? `moy. ${nombre(moy, serie.dec)} ${serie.unite}` : '';
     return `
     <div class="courbe" data-champ="${serie.champ}">
@@ -275,7 +285,7 @@ function installerCurseur(page, pts, axe, series, marqueur, vers3d) {
       curseur.hidden = false;
       curseur.style.left = gauche;
       const v = p[serie.champ];
-      c.querySelector('.courbe-valeur').textContent = typeof v === 'number' ? `${nombre(v * (serie.facteur ?? 1), serie.dec)} ${serie.unite}` : '–';
+      c.querySelector('.courbe-valeur').textContent = serie.texte ? serie.texte(p) : typeof v === 'number' ? `${nombre(v * (serie.facteur ?? 1), serie.dec)} ${serie.unite}` : '–';
     });
     position.textContent = `${km(p.distanceM)} km · ${chrono(p.tS)}`;
     if (marqueur && typeof p.lat === 'number') {
@@ -363,7 +373,7 @@ function colorerCarte(mode, ctx) {
 }
 
 function htmlCouleursCarte(mode, valeurs, ctx) {
-  return `<div class="puces-trace" role="group" aria-label="Couleur du tracé">${MODES.map((m) =>
+  return `<div class="puces-trace" role="group" aria-label="Couleur du tracé">${MODES.filter((m) => m.cle !== 'rapport' || modeDisponible(valeurs, 'rapport', ctx)).map((m) =>
     `<button type="button" class="puce-trace${m.cle === mode ? ' on' : ''}${modeDisponible(valeurs, m.cle, ctx) ? '' : ' indispo'}" data-mode="${m.cle}" aria-pressed="${m.cle === mode}">${m.nom}</button>`).join('')}</div>
     <div class="legende-carte">${htmlLegende(legende(valeurs, mode, ctx))}</div>`;
 }
@@ -388,6 +398,7 @@ function tuilesPoint(i, cum, v) {
   if (v.fc?.[i] != null) t.push(tuile('FC', nombre(v.fc[i]), 'bpm', 'fc'));
   if (v.pente?.[i] != null) t.push(tuile('Pente', nombre1(v.pente[i]), '%', 'pente'));
   if (v.altitude?.[i] != null) t.push(tuile('Altitude', nombre(v.altitude[i]), 'm', 'altitude'));
+  if (v.rapport?.[i] != null) t.push(tuile('Rapport', nombre1(v.rapport[i]), 'plateau ÷ pignon', 'rapport'));
   return t.join('');
 }
 
@@ -505,6 +516,21 @@ function installerPleinEcran(page, s, { getMode, setMode, ctx }) {
     if (!silencieux && history.state?.plein) history.back();
   }
   return { rafraichir: () => { if (pleinEcran) { rendreCouleurs(); rendreBas(); } } };
+}
+
+// Photos placées sur le parcours : petite vignette ronde numérotée ; toucher = visionneuse
+function pastillesPhotos(photos, ouvrir) {
+  const L = globalThis.L;
+  if (!L || !carte) return;
+  if (!calquePhotos) calquePhotos = L.layerGroup().addTo(carte);
+  calquePhotos.clearLayers();
+  photos.forEach((p, k) => {
+    if (!p.dansSortie || typeof p.lat !== 'number') return;
+    const icone = L.divIcon({ className: 'pastille-photo', html: `<img alt=""><b>${k + 1}</b>`, iconSize: [36, 36], iconAnchor: [18, 18] });
+    const m = L.marker([p.lat, p.lon], { icon: icone, keyboard: true, title: `Photo ${k + 1}`, zIndexOffset: 500 }).addTo(calquePhotos);
+    m.on('click', () => ouvrir(k));
+    urlPhoto(p.id).then((url) => { const img = m.getElement()?.querySelector('img'); if (url && img) img.src = url; }).catch(() => {});
+  });
 }
 
 function creerCarte(div, pts, modeInitial = 'uni', ctx = {}) {
@@ -654,12 +680,16 @@ export async function afficherDetail(page, id, toast = () => {}) {
   const fichier = await lireFichier(id);
   let pts = [];
   let tours = [];
+  let evenements = [];
+  let debutPtsMs = 0;
   let erreur = null;
   if (fichier) {
     try {
       const d = await decoderFichier(fichier);
       pts = pointsDetail(d.records);
       tours = d.tours;
+      evenements = d.evenements ?? [];
+      for (const r of d.records) if (r.horodatage instanceof Date && (!debutPtsMs || +r.horodatage < debutPtsMs)) debutPtsMs = +r.horodatage;
     } catch (e) {
       erreur = e.message;
       console.warn('Fichier illisible', id, e);
@@ -690,6 +720,23 @@ export async function afficherDetail(page, id, toast = () => {}) {
   const ftpAvant = puissanceReelle ? estimerFtp(toutesAvec, s.debut - 1) : null;
   const fcSec = parSeconde(pts, 'fc').filter((v) => v > 0);
   const intervalleS = intervalleTypiqueS(pts);
+  // Transmission : position des vitesses relevée par le compteur (groupe électronique), posée sur les points
+  const velo = velos.find((v) => v.id === s.veloId) ?? null;
+  let transmission = null;
+  let noteTransmission = '';
+  const configT = configTransmission(velo, s);
+  const { changements, estime: rapportsEstimes } = pts.length ? changementsDeLaSortie(evenements, pts, configT, debutPtsMs) : { changements: [], estime: false };
+  if (changements.length) {
+    const config = configT;
+    const lu = appliquerRapports(pts, changements, debutPtsMs, config);
+    const r = lu.avecDonnees ? resumeTransmission(pts, changements, config) : null;
+    if (r) {
+      transmission = { r, lu, config };
+      if (rapportsEstimes) noteTransmission = "Pas de transmission électronique : les rapports sont estimés avec la vitesse, la cadence et le tour de roue du vélo (Profil). C'est approximatif (une vitesse GPS, un pneu plus ou moins gonflé…) : le pignon peut être décalé d'un cran, et rien n'est estimé en roue libre.";
+      else if (!lu.dentsDuFichier) noteTransmission = `Le compteur n'envoie que les numéros de vitesse : les dents viennent de la cassette et des plateaux du vélo (Profil), en comptant le pignon 1 comme le ${config.sens === 'grand' ? 'plus gros' : 'plus petit'}. Vérifie avec ce que ton compteur affichait ; sinon change la numérotation dans le vélo.`;
+      else if (!config.tourRoueM && !config.virtuel) noteTransmission = 'Donne la largeur des pneus du vélo (Profil) pour voir le développement en mètres.';
+    }
+  }
   const courbes = blocCourbes(pts, axe);
   const d = new Date(s.debut);
   const nbRecords = (await recordsDesSorties().catch(() => new Map())).get(s.id) ?? 0;
@@ -715,6 +762,8 @@ export async function afficherDetail(page, id, toast = () => {}) {
     s.source === 'strava' && !s.sansTrace && s.format === 'fit' ? "Fichier FIT récupéré dans l'archive Strava." : '',
     s.nbPoints ? `${nombre(s.nbPoints)} points enregistrés${intervalleS ? `, le plus souvent toutes les ${intervalleS} s` : ''}.` : '',
     erreur ? `Fichier d'origine illisible : ${echapper(erreur)}.` : '',
+    !changements.length && velo?.plateaux?.length && familleSortie(s).cle === 'sport-2' && pts.length ? "Aucun changement de vitesse dans ce fichier (pas de transmission électronique reliée au compteur) et rapports non estimables : il faut un capteur de cadence, la cassette et la largeur des pneus du vélo (Profil)." : '',
+    changements.length && !transmission ? "Le compteur donne seulement les numéros de vitesses : renseigne les plateaux et la cassette du vélo (Profil) pour les voir." : '',
   ].filter(Boolean).join(' ');
 
   page.innerHTML = `
@@ -740,10 +789,12 @@ export async function afficherDetail(page, id, toast = () => {}) {
   <div class="carte-parcours" id="carte-parcours" role="img" aria-label="Carte du parcours"${modeVue === '3d' ? ' hidden' : ''}></div>
   <div class="couleurs-carte" id="couleurs-carte"${modeVue === '3d' ? ' hidden' : ''}></div>
   <div class="vue3d" id="vue3d"${modeVue === '3d' ? '' : ' hidden'}></div>` : ''}
+  ${htmlBlocPhotos(s, htmlRepli)}
   ${avecMuscles(familleSortie(s)) ? `<section class="carte bloc" id="bloc-muscles">${htmlBlocMuscles(s, htmlRepli, familleSortie(s).cle === 'musculation' && !Object.keys(nettoyerMuscles(s.muscles)).length)}</section>` : ''}
   ${s.course ? htmlBlocCourse(s.course) : ''}
   ${blocChiffres(grilleChiffres(s, charge, pts, estimee), s, replisEtat.chiffres)}
   ${courbes.html ? blocCourbesRepliable(courbes, replisEtat.courbes) : ''}
+  ${transmission ? htmlBlocTransmission(transmission.r, pts, htmlRepli, { note: noteTransmission, estime: rapportsEstimes }) : ''}
   ${avecGps && !estWorkoutVirtuel(s) ? '<section class="carte bloc" id="bloc-segments-sortie"></section>' : ''}
   <section class="carte bloc" id="bloc-meme-parcours" hidden></section>
   ${puissanceReelle ? blocPuissances(s, efforts, recordsTous, intervalleS, profil.poidsKg, ftpApres, ftpAvant) : ''}
@@ -757,6 +808,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   </div>` : ''}`;
 
   installerRenommer(page, s, d, nbRecords, toast);
+  { const blocT = page.querySelector('#bloc-transmission'); if (blocT) { suivreReplis(blocT); installerTransmission(blocT, transmission.r); } }
   installerReplisMemorises(page, replisEtat);
   { const blocCourse = page.querySelector('#bloc-course'); if (blocCourse) suivreReplis(blocCourse); }
   let marqueur = null;
@@ -839,6 +891,15 @@ export async function afficherDetail(page, id, toast = () => {}) {
     telecharger(fichier, fichier.name);
     toast(`${fichier.name} enregistré dans Téléchargements.`);
   });
+  // Photos de la sortie : vignettes, visionneuse, pastilles sur la carte
+  const blocPhotos = page.querySelector('#bloc-photos');
+  if (blocPhotos) {
+    suivreReplis(blocPhotos);
+    let photosUi = null;
+    const ouvrirPhoto = (k) => photosUi?.ouvrir(k);
+    photosUi = installerPhotos(blocPhotos, s, pts, { toast, auChangement: (photos) => pastillesPhotos(photos, ouvrirPhoto) });
+    pastillesPhotos(s.photos ?? [], ouvrirPhoto);
+  }
   // Image à partager sur les réseaux (format, photos de la sortie, carte, chiffres, nom de l'appli)
   installerImageSortie(page, { s, pts, nbRecords, estimee, toast });
   // Mannequin : muscles travaillés (musculation, entraînement…)

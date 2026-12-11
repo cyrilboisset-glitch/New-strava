@@ -53,6 +53,30 @@ function fausseTuile() {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), bloc('IHDR', ihdr), bloc('IDAT', zlib.deflateSync(brut)), bloc('IEND', Buffer.alloc(0))]);
 }
 
+// Segment APP1 (EXIF) avec la date et la position GPS d'une photo, à glisser après le début d'un JPEG
+function segmentExif({ date, lat, lon }) {
+  const octets = [];
+  const u16 = (v) => { octets.push(v & 255, (v >> 8) & 255); };
+  const u32 = (v) => { octets.push(v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255); };
+  const exifIfd = 38; const gpsIfd = 100; const donnees = 200;
+  octets.push(0x49, 0x49); u16(42); u32(8);
+  u16(2); u16(0x8769); u16(4); u32(1); u32(exifIfd); u16(0x8825); u16(4); u32(1); u32(gpsIfd); u32(0);
+  while (octets.length < exifIfd) octets.push(0);
+  u16(1); u16(0x9003); u16(2); u32(20); u32(donnees); u32(0);
+  while (octets.length < gpsIfd) octets.push(0);
+  const ent = [[1, 2, 2, lat >= 0 ? 0x4e : 0x53], [2, 5, 3, donnees + 40], [3, 2, 2, lon >= 0 ? 0x45 : 0x57], [4, 5, 3, donnees + 64]];
+  u16(ent.length);
+  for (const [tag, type, n, v] of ent) { u16(tag); u16(type); u32(n); u32(v); }
+  u32(0);
+  while (octets.length < donnees) octets.push(0);
+  for (const c of `${date}\0`) octets.push(c.charCodeAt(0));
+  while (octets.length < donnees + 40) octets.push(0);
+  const dms = (x) => { const a = Math.abs(x); const d = Math.floor(a); const m = Math.floor((a - d) * 60); const sec = Math.round(((a - d) * 60 - m) * 60 * 1000); return [[d, 1], [m, 1], [sec, 1000]]; };
+  for (const [n, d] of [...dms(lat), ...dms(lon)]) { u32(n); u32(d); }
+  const app1 = [0x45, 0x78, 0x69, 0x66, 0, 0, ...octets];
+  return Buffer.from([0xff, 0xe1, (app1.length + 2) >> 8, (app1.length + 2) & 255, ...app1]);
+}
+
 let echecs = 0;
 const verif = (nom, ok, info = '') => { console.log(`${ok ? '✓' : '✗'} ${nom}${!ok && info ? ' — ' + info : ''}`); if (!ok) echecs++; };
 
@@ -1707,6 +1731,242 @@ async function texteToast(page) {
   await page.waitForFunction(() => !document.querySelector('#dialogue-saisie[open]'));
   const reste = await page.evaluate(async () => (await (await import('./js/db.js')).toutesLesSorties()).filter((x) => x.source === 'manuel').length);
   verif('suppression : l\'activité saisie à la main a disparu', reste === 0, String(reste));
+
+
+  // ---- Photos d'une sortie : ajout (réduites, placées par l'EXIF), carte, visionneuse, partage, sauvegarde ----
+  // une sortie avec trace et fichier d'origine (la base a changé au fil des essais)
+  const idPhoto = await page.evaluate(async () => {
+    const db = await import('./js/db.js');
+    for (const s of await db.toutesLesSorties()) if (s.trace?.length > 10 && (await db.lireFichier(s.id))?.octets) return s.id;
+    return null;
+  });
+  verif('une sortie avec trace pour les photos', !!idPhoto);
+  await page.goto(URL_APPLI + '#sortie=' + encodeURIComponent(idPhoto));
+  await page.waitForSelector('#bloc-photos #photos-sortie', { state: 'attached' });
+  const milieu = await page.evaluate(async (id) => { const s = await (await import('./js/db.js')).lireSortie(id); return s.trace[Math.floor(s.trace.length / 2)]; }, idPhoto);
+  const jpegB64 = await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 2400; c.height = 1600;
+    const g = c.getContext('2d'); const d = g.createLinearGradient(0, 0, 2400, 1600);
+    d.addColorStop(0, '#3a7bd5'); d.addColorStop(1, '#f0cf73'); g.fillStyle = d; g.fillRect(0, 0, 2400, 1600);
+    g.fillStyle = '#fff'; g.font = 'bold 300px sans-serif'; g.fillText('Col', 700, 900);
+    const b = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.95));
+    const o = new Uint8Array(await b.arrayBuffer()); let t = ''; for (const x of o) t += String.fromCharCode(x); return btoa(t);
+  });
+  const jpegPhoto = Buffer.from(jpegB64, 'base64');
+  const avecExif = Buffer.concat([jpegPhoto.subarray(0, 2), segmentExif({ date: '2025:05:10 07:30:00', lat: milieu[0], lon: milieu[1] }), jpegPhoto.subarray(2)]);
+  await page.setInputFiles('#photos-sortie', [
+    { name: 'IMG_col.jpg', mimeType: 'image/jpeg', buffer: avecExif },
+    { name: "IMG_sans_exif.jpg", mimeType: "image/jpeg", buffer: jpegPhoto },
+  ]);
+  await page.waitForFunction(() => document.querySelectorAll('#bloc-photos .photo-mini img[src^="blob:"]').length === 2, null, { timeout: 15000 });
+  const photosDb = await page.evaluate(async (id) => {
+    const db = await import('./js/db.js');
+    const s = await db.lireSortie(id);
+    const f = await db.lireFichier(s.photos[0].id);
+    return { photos: s.photos, taille: f.octets.byteLength };
+  }, idPhoto);
+  verif('2 photos gardées, réduites à 1 600 × 1 067 px', photosDb.photos.length === 2 && photosDb.photos.every((p) => p.largeur === 1600 && p.hauteur === 1067), JSON.stringify(photosDb.photos));
+  verif('photo avec position : placée sur le parcours, en premier ; l\'autre hors de la sortie', photosDb.photos[0].dansSortie && typeof photosDb.photos[0].lat === 'number' && photosDb.photos[0].distanceM > 0 && !photosDb.photos[1].dansSortie, JSON.stringify(photosDb.photos));
+  verif('photo plus légère que l\'original', photosDb.taille < avecExif.length && photosDb.taille > 10000, `${photosDb.taille} / ${avecExif.length}`);
+  verif('message « 2 photos ajoutées »', (await texteToast(page)) === '2 photos ajoutées.');
+  verif('bloc Photos : résumé « 2 photos », une pastille numérotée sur la vignette placée', (await page.textContent('#bloc-photos .repli-resume')) === '2 photos' && (await page.$$('#bloc-photos .photo-num')).length === 1);
+  await page.waitForFunction(() => document.querySelector('#carte-parcours .pastille-photo img[src^="blob:"]'));
+  verif('carte : une pastille photo (celle placée)', (await page.$$('#carte-parcours .pastille-photo')).length === 1);
+  verif('bloc Photos ouvert après l\'ajout', await page.evaluate(() => document.querySelector('#bloc-photos details').open));
+  await (await page.$('#bloc-photos')).screenshot({ path: path.join(CAPTURES, 'photos-bloc.png') });
+  await page.locator('#carte-parcours').screenshot({ path: path.join(CAPTURES, 'photos-carte.png') });
+  await page.click('#carte-parcours .pastille-photo');
+  await page.waitForSelector('.visionneuse img[src^="blob:"]');
+  verif('pastille touchée : visionneuse sur la photo 1', (await page.textContent('.visionneuse-compte')) === '1 / 2' && (await page.textContent('.visionneuse-legende')).startsWith('km '), await page.textContent('.visionneuse-legende'));
+  await page.waitForTimeout(350); // fin du fondu d'ouverture
+  await page.screenshot({ path: path.join(CAPTURES, 'photos-visionneuse.png') });
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('.visionneuse-compte')?.textContent === '2 / 2');
+  verif('flèche : photo suivante', true);
+  page.once('dialog', (d) => d.accept());
+  await page.click('.visionneuse [data-v="supprimer"]');
+  await page.waitForFunction(() => document.querySelector('.visionneuse-compte')?.textContent === '1 / 1');
+  verif('suppression : il reste une photo (base, bloc)', (await page.evaluate(async (id) => (await (await import('./js/db.js')).lireSortie(id)).photos.length, idPhoto)) === 1
+    && (await page.textContent('#bloc-photos .repli-resume')) === '1 photo');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.visionneuse'));
+  verif('Échap : visionneuse fermée, on reste sur la sortie', page.url().includes('#sortie=' + encodeURIComponent(idPhoto)));
+  await page.click('#btn-image-sortie');
+  await page.waitForSelector('#bloc-image .photo-vignette img');
+  verif('image à partager : la photo de la sortie est proposée d\'office', (await page.$$('#bloc-image .photo-vignette')).length === 1);
+  await page.click('#btn-retour');
+  await page.waitForSelector('#accueil:not([hidden])');
+  await page.evaluate((id) => document.querySelector(`a.sortie[data-id="${CSS.escape(id)}"]`)?.scrollIntoView(), idPhoto);
+  await page.waitForFunction((id) => document.querySelector(`a.sortie[data-id="${CSS.escape(id)}"] .nb-photos`), idPhoto).catch(() => {});
+  verif('liste : 📷 1 sur la carte de la sortie', (await page.evaluate((id) => document.querySelector(`a.sortie[data-id="${CSS.escape(id)}"] .nb-photos`)?.textContent, idPhoto)) === '📷1');
+  const sauvePhotos = await page.evaluate(async (idS) => {
+    const db = await import('./js/db.js');
+    const { creerSauvegarde, restaurerSauvegarde } = await import('./js/sauvegarde.js');
+    const { blob } = await creerSauvegarde();
+    const zip = await globalThis.JSZip.loadAsync(blob);
+    const chemins = Object.keys(zip.files).filter((c) => c.startsWith('photos/') && !zip.files[c].dir);
+    const id = (await db.lireSortie(idS)).photos[0].id;
+    await db.supprimerSortie(idS);
+    const effacee = !(await db.lireFichier(id));
+    const bilan = { nouvelles: 0, dejaLa: 0, ignores: 0, erreurs: [] };
+    await restaurerSauvegarde(zip, bilan, (await db.toutesLesSorties()).map((x) => ({ id: x.id, debut: x.debut })));
+    const s = await db.lireSortie(idS);
+    return { chemins, effacee, nouvelles: bilan.nouvelles, photos: s?.photos?.length, octets: (await db.lireFichier(id))?.octets?.byteLength };
+  }, idPhoto);
+  verif('sauvegarde : la photo est dans le zip ; sortie supprimée = photo effacée ; restaurée avec sa photo', sauvePhotos.chemins.length === 1 && sauvePhotos.effacee && sauvePhotos.nouvelles === 1 && sauvePhotos.photos === 1 && sauvePhotos.octets > 10000, JSON.stringify(sauvePhotos));
+
+  // ---- Récapitulatif de l'année (Progrès, et proposé d'office le 1er janvier) ----
+  await page.goto(URL_APPLI + '#progres');
+  await page.waitForSelector('#bloc-recap [data-recap]');
+  const anneeRecap = await page.getAttribute('#bloc-recap [data-recap]:last-child', 'data-recap');
+  await page.click(`#bloc-recap [data-recap="${anneeRecap}"]`);
+  await page.waitForSelector('.recap .recap-ecran.ecran-intro');
+  verif(`récapitulatif ${anneeRecap} ouvert sur l'intro`, (await page.textContent('.recap .r-annee')) === anneeRecap);
+  await page.waitForTimeout(1900);
+  await page.screenshot({ path: path.join(CAPTURES, 'recap-intro.png') });
+  const ecransVus = [];
+  for (let k = 0; k < 14; k++) {
+    const e = await page.getAttribute('.recap', 'data-ecran');
+    ecransVus.push(e);
+    if (e === 'fin') break;
+    await page.click('.recap-zone.droite');
+    await page.waitForFunction((avant) => document.querySelector('.recap')?.dataset.ecran !== avant, e);
+    const nouveau = await page.getAttribute('.recap', 'data-ecran');
+    if (['total', 'distance', 'sports', 'mois', 'exploits'].includes(nouveau)) { await page.waitForTimeout(2300); await page.screenshot({ path: path.join(CAPTURES, `recap-${nouveau}.png`) }); }
+  }
+  verif('écrans dans l\'ordre, de l\'intro à la fin', ecransVus[0] === 'intro' && ecransVus[1] === 'total' && ecransVus.at(-1) === 'fin' && ecransVus.includes('sports'), ecransVus.join(', '));
+  const chiffreTotal = await page.evaluate(async (a) => (await import('./js/recap.js')).bilanAnnee(await (await import('./js/db.js')).toutesLesSorties(), Number(a)).n, anneeRecap);
+  await page.waitForTimeout(1600);
+  verif('écran de fin : nombre d\'activités de l\'année', (await page.textContent('.recap .r-grille')).includes(String(chiffreTotal)), await page.textContent('.recap .r-grille'));
+  await page.screenshot({ path: path.join(CAPTURES, 'recap-fin.png') });
+  await page.click('.recap-zone.gauche');
+  await page.waitForFunction(() => document.querySelector('.recap')?.dataset.ecran !== 'fin');
+  verif('toucher à gauche : écran précédent', true);
+  await page.click('.recap-fermer');
+  await page.waitForFunction(() => !document.querySelector('.recap'));
+  verif('✕ : récapitulatif fermé, on reste dans Progrès', page.url().endsWith('#progres'));
+  verif('année marquée comme vue', await page.evaluate(async (a) => ((await (await import('./js/db.js')).lireReglage('recapVus')) ?? []).includes(Number(a)), anneeRecap));
+  // 2 janvier de l'année suivante : ouvert d'office, une seule fois
+  const ouvertDoffice = await page.evaluate(async (a) => {
+    const db = await import('./js/db.js');
+    const { proposerRecap, htmlBandeauRecap } = await import('./js/recap-ui.js');
+    await db.effacerReglage('recapVus');
+    const jour = new Date(Number(a) + 1, 0, 2, 9).getTime();
+    const bandeau = htmlBandeauRecap(await db.toutesLesSorties(), jour);
+    await proposerRecap(() => {}, jour);
+    const ouvert = !!document.querySelector('.recap');
+    document.querySelector('.recap-fermer')?.click();
+    await new Promise((r) => setTimeout(r, 400));
+    await proposerRecap(() => {}, jour);
+    const rouvert = !!document.querySelector('.recap');
+    return { bandeau: bandeau.includes(`data-recap="${a}"`), ouvert, rouvert, horsSaison: htmlBandeauRecap(await db.toutesLesSorties(), new Date(Number(a) + 1, 2, 2).getTime()) };
+  }, anneeRecap);
+  verif('1er janvier : bandeau de l\'accueil, récapitulatif ouvert d\'office une seule fois ; plus de bandeau en mars', ouvertDoffice.bandeau && ouvertDoffice.ouvert && !ouvertDoffice.rouvert && ouvertDoffice.horsSaison === '', JSON.stringify(ouvertDoffice));
+
+  // 3 ter. Vitesses (Wheeltop) : vélo avec plateaux / cassettes, FIT avec changements de vitesse
+  {
+    const { fauxFitVitesses, DEBUT_VITESSES } = await import('./faux-fit-vitesses.mjs');
+    await page.click('#onglet-profil');
+    await page.waitForSelector('#bloc-velos [data-action="ajouter"]');
+    await page.click('#bloc-velos [data-action="ajouter"]');
+    await page.fill('.velo-form input[name="nom"]', 'Og evkin');
+    await page.fill('.velo-form input[name="largeurMm"]', '28');
+    await page.fill('.velo-form input[name="largeurReelleMm"]', '30');
+    await page.fill('.velo-form input[name="plateaux"]', '50, 34');
+    await page.selectOption('.velo-form .preset-cassette[data-cible="cassetteRoute"]', { index: 1 }).catch(() => {});
+    await page.fill('.velo-form input[name="cassetteRoute"]', '11-12-13-14-15-17-19-21-24-27-30-34');
+    await page.fill('.velo-form input[name="cassetteHT"]', '11-12-13-14-15-16-18-20-22-25-28-32');
+    await page.check('.velo-form input[name="parDefaut"]');
+    await page.click('.velo-form button[type="submit"]');
+    await texteToast(page);
+    const veloEnreg = await page.evaluate(async () => (await (await import('./js/profil.js')).lireVelos()).find((v) => v.nom === 'Og evkin'));
+    verif('vélo : plateaux, cassettes et largeurs enregistrés', veloEnreg && JSON.stringify(veloEnreg.plateaux) === '[34,50]' && veloEnreg.cassetteRoute?.length === 12 && veloEnreg.cassetteHT?.length === 12 && veloEnreg.largeurReelleMm === 30, JSON.stringify(veloEnreg));
+    const ligneVelo = await page.$$eval('#bloc-velos .velo', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ')).find((t) => t.includes('Og evkin')));
+    verif('liste des vélos : transmission résumée', /plateaux 50\/34/.test(ligneVelo) && /cassette 11-34/.test(ligneVelo) && /home trainer 11-32/.test(ligneVelo), ligneVelo);
+    await page.click('#bloc-velos .velo:has-text("Og evkin") [data-action="modifier"]');
+    verif('formulaire : plateaux relus', (await page.inputValue('.velo-form input[name="plateaux"]')).replace(/\s/g, '') === '50,34', await page.inputValue('.velo-form input[name="plateaux"]'));
+    await page.click('.velo-form button[type="submit"]');
+    await texteToast(page);
+
+    const debutVit = DEBUT_VITESSES + 86400000 * 3;
+    const evts = (t0) => [
+      { t: 0, evt: 43, avantNum: 2, avantDents: 50, arriereNum: 6, arriereDents: 17 }, { t: 100, evt: 43, avantNum: 2, avantDents: 50, arriereNum: 7, arriereDents: 21 },
+      { t: 300, evt: 42, avantNum: 1, avantDents: 34, arriereNum: 8, arriereDents: 24 }, { t: 350, evt: 42, avantNum: 2, avantDents: 50, arriereNum: 5, arriereDents: 15 },
+    ];
+    const infosFit = fauxFitVitesses(evts(debutVit), 'champs', { debutMs: debutVit, serie: 98765 });
+    await page.click('#onglet-sorties');
+    await page.setInputFiles('#champ-fichier', { name: 'wheeltop.fit', mimeType: 'application/octet-stream', buffer: Buffer.from(infosFit) });
+    await texteToast(page);
+    await page.waitForSelector('a.sortie');
+    const idVit = await page.evaluate(async () => {
+      const toutes = await (await import('./js/db.js')).toutesLesSorties();
+      return toutes.filter((x) => x.serie === 98765 || String(x.id).includes('98765')).map((x) => x.id)[0] ?? null;
+    });
+    verif('FIT avec vitesses importé', !!idVit, String(idVit));
+    if (idVit) {
+      await page.evaluate((id) => { location.hash = `#sortie=${encodeURIComponent(id)}`; }, idVit);
+      await page.waitForSelector('#page-detail #bloc-transmission', { timeout: 10000 });
+      await page.waitForFunction(() => !document.documentElement.dataset.transition);
+      const txt = await page.textContent('#bloc-transmission');
+      verif('bloc Transmission : changements et rapport le plus utilisé', /changement/i.test(txt) && /50×/.test(txt), txt.replace(/\s+/g, ' ').slice(0, 300));
+      verif('bloc Transmission : grille des rapports', (await page.$$('#bloc-transmission .case-rapport')).length >= 3);
+      const details = await page.$('#bloc-transmission details'); if (details) await page.evaluate(() => { document.querySelector('#bloc-transmission details').open = true; });
+      await page.click('#bloc-transmission [data-arriere]');
+      verif('toucher un pignon : détail affiché', (await page.textContent('#detail-rapport')).trim().length > 10, await page.textContent('#detail-rapport'));
+      verif('courbe « Rapport » présente', await page.evaluate(() => /Rapport/.test(document.querySelector('.courbes')?.textContent ?? '')));
+      await page.evaluate(() => { const b = document.querySelector('#bloc-transmission'); b.scrollIntoView(); });
+      await page.screenshot({ path: path.join(CAPTURES, 'transmission.png'), fullPage: true });
+      // puce « Rapport » sur la carte (le FIT fabriqué n'a pas de GPS : la puce est pâle, légende absente)
+      // (le FIT fabriqué n'a pas de GPS : pas de carte ; la puce « Rapport » n'existe que s'il y a des vitesses, vérifié dans test-transmission.mjs)
+
+      // sans transmission électronique : rapports estimés (vitesse ÷ cadence), marqués « ≈ estimé »
+      const fitSans = fauxFitVitesses([], 'champs', { debutMs: debutVit + 86400000, serie: 98766 });
+      await page.evaluate(() => { location.hash = '#sorties'; });
+      await page.waitForTimeout(800);
+      await page.setInputFiles('#champ-fichier', { name: 'sans-vitesses.fit', mimeType: 'application/octet-stream', buffer: Buffer.from(fitSans) });
+      await texteToast(page);
+      const idSans = await page.evaluate(async () => (await (await import('./js/db.js')).toutesLesSorties()).find((x) => String(x.id).startsWith('98766'))?.id ?? null);
+      await page.evaluate((id) => { location.hash = `#sortie=${encodeURIComponent(id)}`; }, idSans);
+      await page.waitForSelector('#page-detail #bloc-transmission', { timeout: 10000 });
+      const txtEst = await page.textContent('#bloc-transmission');
+      verif('sans transmission électronique : rapports estimés (≈ estimé, note)', txtEst.includes('≈ estimé') && /estimés avec la vitesse, la cadence/.test(txtEst), txtEst.replace(/\s+/g, ' ').slice(0, 300));
+
+      // segment : deux passages (40-140 s et 300-400 s) -> vitesses et comparaison
+      const idSeg = await page.evaluate(async ([id]) => {
+        const db = await import('./js/db.js');
+        const s = await db.lireSortie(id);
+        const g = { id: 'seg-vit', nom: 'Côte des vitesses', type: 'Montée', points: [[45, 5], [45.001, 5], [45.007, 5]], distanceM: 800, denivelePosM: 30, deniveleNegM: 0, penteMoyPct: 4, altDepartM: 100, altArriveeM: 130, ordre: 1, analyseFaite: true, bbox: [44.99, 4.99, 45.01, 5.01] };
+        const pass = (n, a, b) => ({ id: `seg-vit|${id}|${a}`, segmentId: 'seg-vit', sortieId: id, debut: s.debut + a * 1000, debutS: a, finS: b, dureeS: b - a, iDebut: a, iFin: b, vitesseMoyMs: 8, puissanceMoyW: 250 });
+        await db.ecrireReglage('segments', [...((await db.lireReglage('segments')) ?? []), g]);
+        await db.ecrireReglage('passages', [...((await db.lireReglage('passages')) ?? []), pass(1, 40, 140), pass(2, 300, 400)]);
+        return g.id;
+      }, [idVit]);
+      await page.evaluate((g) => { location.hash = `#segment=${g}`; }, idSeg);
+      await page.waitForSelector('#bloc-vitesses-segment', { timeout: 10000 });
+      await page.waitForFunction(() => !document.documentElement.dataset.transition);
+      await page.evaluate(() => { document.querySelector('#bloc-vitesses-segment details').open = true; });
+      await page.click('[data-action="vitesses-analyser"]');
+      await page.waitForSelector('#bloc-vitesses-segment .vit-table', { timeout: 15000 });
+      const nbLignes = (await page.$$('#bloc-vitesses-segment .vit-table tbody tr')).length;
+      verif('segment : tableau des vitesses, 2 passages, comparaison A / B, 4 courbes', nbLignes >= 2 && (await page.$$('#bloc-vitesses-segment .vit-courbe')).length === 4 && (await page.$$('#bloc-vitesses-segment select[data-vit]')).length === 2, String(nbLignes));
+      const txtVit = await page.textContent('#bloc-vitesses-segment');
+      verif('segment : rapport principal du passage affiché (50×17 puis 34×24)', txtVit.includes('50×17') && txtVit.includes('34×24'), txtVit.replace(/\s+/g, ' ').slice(0, 400));
+      await page.selectOption('#bloc-vitesses-segment select[data-vit="b"]', { index: 0 });
+      await page.waitForTimeout(150);
+      await page.evaluate(() => document.querySelector('#bloc-vitesses-segment').scrollIntoView());
+      await page.screenshot({ path: path.join(CAPTURES, 'segment-vitesses.png'), fullPage: true });
+
+      // usage par vélo (Profil)
+      await page.evaluate(async () => { await (await import('./js/transmission-usage.js')).calculerVitessesManquantes(); });
+      await page.evaluate(() => { location.hash = '#profil'; });
+      await page.waitForSelector('#bloc-velos .velo-usage', { timeout: 10000 });
+      await page.evaluate(() => { document.querySelector('#bloc-velos .velo-usage details').open = true; });
+      const txtUsage = await page.textContent('#bloc-velos .velo-usage');
+      verif('Profil : usage des vitesses du vélo (pignons, plateaux, jamais utilisés)', txtUsage.includes('Pignons') && txtUsage.includes('Plateaux') && txtUsage.includes('Jamais utilisés') && txtUsage.includes('17'), txtUsage.replace(/\s+/g, ' ').slice(0, 300));
+      await page.evaluate(() => document.querySelector('#bloc-velos .velo-usage').scrollIntoView());
+      await page.screenshot({ path: path.join(CAPTURES, 'usage-velo.png'), fullPage: true });
+    }
+  }
 
   verif('aucune erreur dans la console', erreursConsole.length === 0, erreursConsole.join(' | '));
   await browser.close();

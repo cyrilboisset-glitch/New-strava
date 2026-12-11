@@ -3,7 +3,11 @@
 import { lireVelos, ecrireVelos, nouvelIdVelo, bilanVelos } from './profil.js';
 import { toutesLesSorties, mettreAJourSorties } from './db.js';
 import { familleSortie } from './sortie.js';
-import { nombre, echapper, fmtDate } from './format.js';
+import { nombre, echapper, fmtDate, htmlRepli, suivreReplis } from './format.js';
+import { usageVelo } from './transmission.js';
+import { htmlUsageVelo } from './transmission-ui.js';
+import { calculerVitessesManquantes } from './transmission-usage.js';
+import { CASSETTES, listeDents, texteDents } from './transmission.js';
 
 const kmTxt = (m) => `${nombre(Math.round(m / 1000))} km`;
 
@@ -11,6 +15,8 @@ function optionsVelos(velos, choisi = '', vide = 'Choisir un vélo') {
   return `<option value="">${vide}</option>${velos.filter((v) => !v.retire || v.id === choisi)
     .map((v) => `<option value="${v.id}"${v.id === choisi ? ' selected' : ''}>${echapper(v.nom)}</option>`).join('')}`;
 }
+
+const optionsCassette = () => `<option value="">Modèle courant…</option>${Object.keys(CASSETTES).map((k) => `<option value="${k}">${k.replace(' (12 v.)', '')} · ${CASSETTES[k].length} vitesses Shimano</option>`).join('')}`;
 
 function formulaire(v) {
   return `
@@ -21,6 +27,19 @@ function formulaire(v) {
     <label class="champ-ligne"><span>Largeur réelle mesurée (mm)</span><input name="largeurReelleMm" type="number" inputmode="decimal" min="20" max="70" step="0.5" value="${v?.largeurReelleMm ?? ''}" placeholder="Ex. : 30,5 (facultatif)"></label>
     <label class="case"><input name="tubeless" type="checkbox"${v?.tubeless ? ' checked' : ''}> Pneus tubeless (sans chambre à air)</label>
     <p class="aide">Poids et pneus servent à conseiller la pression des pneus dans Tracés (météo). La largeur réelle (mesurée au pied à coulisse, pneu monté et gonflé) est souvent plus grande que celle marquée : si tu la donnes, c'est elle qui compte.</p>
+    <h3 class="sous-titre">Transmission</h3>
+    <label class="champ-ligne"><span>Plateaux (dents)</span><input name="plateaux" type="text" inputmode="numeric" maxlength="20" value="${echapper(texteDents([...(v?.plateaux ?? [])].reverse()).replace(/-/g, ', '))}" placeholder="Ex. : 50, 34"></label>
+    <div class="champ-cassette">
+      <label class="champ-ligne"><span>Cassette de route (dents)</span><input name="cassetteRoute" type="text" inputmode="numeric" maxlength="60" value="${echapper(texteDents(v?.cassetteRoute))}" placeholder="Ex. : 11-12-13-14-15-17-19-21-24-27-30-34"></label>
+      <select class="preset-cassette" data-cible="cassetteRoute" aria-label="Cassette de route : modèle courant">${optionsCassette()}</select>
+    </div>
+    <div class="champ-cassette">
+      <label class="champ-ligne"><span>Cassette du home trainer (si différente)</span><input name="cassetteHT" type="text" inputmode="numeric" maxlength="60" value="${echapper(texteDents(v?.cassetteHT))}" placeholder="Facultatif"></label>
+      <select class="preset-cassette" data-cible="cassetteHT" aria-label="Cassette du home trainer : modèle courant">${optionsCassette()}</select>
+    </div>
+    <label class="champ-ligne"><span>Numéros de pignon du compteur</span><select name="numerotation"><option value="petit"${v?.numerotation !== 'grand' ? ' selected' : ''}>Pignon 1 = le plus petit (11 dents)</option><option value="grand"${v?.numerotation === 'grand' ? ' selected' : ''}>Pignon 1 = le plus gros</option></select></label>
+    <label class="champ-ligne"><span>Tour de roue (mm)</span><input name="tourRoueMm" type="number" inputmode="numeric" min="1500" max="2500" step="1" value="${v?.tourRoueMm ?? ''}" placeholder="Facultatif : calculé avec la largeur du pneu"></label>
+    <p class="aide">Sert à lire les changements de vitesse du compteur (transmission électronique) : rapport engagé, développement, temps par pignon. Si le fichier donne déjà les dents, ces réglages ne servent qu'à compléter. Les modèles courants sont une aide : compte les dents sur ta cassette pour corriger. Le tour de roue est calculé avec la largeur réelle du pneu (≈ 2,14 m pour 30 mm).</p>
     <label class="champ-ligne"><span>Km faits avant l'appli</span><input name="kmAvant" type="number" inputmode="numeric" min="0" step="1" value="${v ? Math.round((v.kmAvantM ?? 0) / 1000) : 0}"></label>
     <label class="case"><input name="parDefaut" type="checkbox"${v?.parDefaut ? ' checked' : ''}> Vélo par défaut : mis d'office sur les nouvelles sorties vélo</label>
     <label class="case"><input name="retire" type="checkbox"${v?.retire ? ' checked' : ''}> Retiré (vendu, rangé) : n'est plus proposé</label>
@@ -42,6 +61,11 @@ export async function afficherVelos(bloc, toast) {
   const sorties = await toutesLesSorties();
   const bilan = bilanVelos(velos, sorties);
   let edition = null; // id du vélo en cours de modification, ou 'nouveau'
+  const usageHtml = (v) => {
+    const u = usageVelo(sorties.filter((s) => s.veloId === v.id), v);
+    const contenu = htmlUsageVelo(u);
+    return contenu ? `<div class="velo-usage">${htmlRepli(`usage-${v.id}`, '⚙️ Usage des vitesses', `${u.n} sortie${u.n > 1 ? 's' : ''}`, contenu)}</div>` : '';
+  };
 
   // Matériel noté sur Strava (archive) pour les sorties vélo, regroupé par nom
   const materiels = new Map();
@@ -62,9 +86,10 @@ export async function afficherVelos(bloc, toast) {
       <div class="velo${v.retire ? ' retire' : ''}">
         <div class="velo-texte">
           <p class="velo-nom">${echapper(v.nom)}${v.parDefaut ? ' <span class="badge">par défaut</span>' : ''}${v.retire ? ' <span class="badge">retiré</span>' : ''}</p>
-          <p class="velo-km"><b>${kmTxt(b.distanceM)}</b> · ${b.n} sortie${b.n > 1 ? 's' : ''}${b.derniere ? ` · dernière le ${fmtDate.format(b.derniere)}` : ''}${v.kmAvantM ? ` · dont ${kmTxt(v.kmAvantM)} avant l'appli` : ''}${v.poidsKg ? ` · ${nombre(v.poidsKg, 1)} kg` : ''}${v.largeurMm ? ` · pneus ${v.largeurMm} mm${v.largeurReelleMm ? ` (réels ${nombre(v.largeurReelleMm, 1)} mm)` : ''}${v.tubeless ? ' tubeless' : ''}` : ''}</p>
+          <p class="velo-km"><b>${kmTxt(b.distanceM)}</b> · ${b.n} sortie${b.n > 1 ? 's' : ''}${b.derniere ? ` · dernière le ${fmtDate.format(b.derniere)}` : ''}${v.kmAvantM ? ` · dont ${kmTxt(v.kmAvantM)} avant l'appli` : ''}${v.poidsKg ? ` · ${nombre(v.poidsKg, 1)} kg` : ''}${v.largeurMm ? ` · pneus ${v.largeurMm} mm${v.largeurReelleMm ? ` (réels ${nombre(v.largeurReelleMm, 1)} mm)` : ''}${v.tubeless ? ' tubeless' : ''}` : ''}${v.plateaux?.length ? ` · plateaux ${[...v.plateaux].reverse().join('/')}` : ''}${v.cassetteRoute?.length ? ` · cassette ${v.cassetteRoute[0]}-${v.cassetteRoute[v.cassetteRoute.length - 1]}` : ''}${v.cassetteHT?.length ? ` (home trainer ${v.cassetteHT[0]}-${v.cassetteHT[v.cassetteHT.length - 1]})` : ''}</p>
         </div>
         <button class="btn secondaire petit" type="button" data-action="modifier" data-id="${v.id}">Modifier</button>
+        ${usageHtml(v)}
       </div>`;
     }).join('');
     const actifs = velos.filter((v) => !v.retire);
@@ -95,6 +120,7 @@ export async function afficherVelos(bloc, toast) {
       ${lots.join('')}`;
     bloc.querySelector('.velo-form input[name="nom"]')?.focus();
   };
+  suivreReplis(bloc);
   rendre();
 
   const recharger = () => afficherVelos(bloc, toast);
@@ -128,6 +154,15 @@ export async function afficherVelos(bloc, toast) {
     }
   };
 
+  // modèle courant de cassette : remplit le champ des dents
+  bloc.onchange = (e) => {
+    const sel = e.target.closest('.preset-cassette');
+    if (!sel || !sel.value) return;
+    const champ = bloc.querySelector(`.velo-form input[name="${sel.dataset.cible}"]`);
+    if (champ) champ.value = CASSETTES[sel.value].join('-');
+    sel.value = '';
+  };
+
   bloc.onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target;
@@ -139,7 +174,13 @@ export async function afficherVelos(bloc, toast) {
     const largeur = f.largeurMm.value === '' ? null : Number(f.largeurMm.value);
     const largeurReelle = f.largeurReelleMm.value === '' ? null : Number(f.largeurReelleMm.value);
     if ((poids != null && !(poids >= 3 && poids <= 40)) || (largeur != null && !(largeur >= 20 && largeur <= 70)) || (largeurReelle != null && !(largeurReelle >= 20 && largeurReelle <= 70))) { toast('Poids ou largeur des pneus à vérifier.'); return; }
+    const plateaux = listeDents(f.plateaux.value).sort((a, b) => a - b);
+    const cassetteRoute = listeDents(f.cassetteRoute.value).sort((a, b) => a - b);
+    const cassetteHT = listeDents(f.cassetteHT.value).sort((a, b) => a - b);
+    const tourRoue = f.tourRoueMm.value === '' ? null : Number(f.tourRoueMm.value);
+    if (plateaux.length > 3 || cassetteRoute.length > 13 || cassetteHT.length > 13 || (cassetteRoute.length === 1) || (cassetteHT.length === 1) || (tourRoue != null && !(tourRoue >= 1500 && tourRoue <= 2500))) { toast('Plateaux, cassette ou tour de roue à vérifier.'); return; }
     const champs = {
+      plateaux, cassetteRoute, cassetteHT, numerotation: f.numerotation.value === 'grand' ? 'grand' : 'petit', tourRoueMm: tourRoue == null ? null : Math.round(tourRoue),
       nom, kmAvantM: Math.round(km) * 1000, parDefaut: f.parDefaut.checked, retire: f.retire.checked,
       poidsKg: poids, largeurMm: largeur == null ? null : Math.round(largeur), largeurReelleMm: largeurReelle, tubeless: f.tubeless.checked,
     };
@@ -151,6 +192,7 @@ export async function afficherVelos(bloc, toast) {
     if (champs.parDefaut) for (const v of liste) if (v.id !== (id || liste[liste.length - 1].id)) v.parDefaut = false;
     await ecrireVelos(liste);
     toast(`Vélo « ${nom} » enregistré.`);
+    calculerVitessesManquantes().then((n) => { if (n) recharger(); }).catch((e) => console.warn('Vitesses', e));
     await recharger();
   };
 }

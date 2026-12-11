@@ -3,12 +3,14 @@
 import { toutesLesSorties, lireReglage, ecrireReglage, viderPartages, versionBase, protegerStockage } from './db.js';
 import { familleSortie, estWorkoutVirtuel, distanceCompteeM, denivelePosCompteM } from './sortie.js';
 import { chargeSortie } from './analyse.js';
+import { calculerVitessesManquantes } from './transmission-usage.js';
 import { lireProfil, calculerEstimationsManquantes, calculerEffortsManquants, reglerFtpAuto } from './profil.js';
 import { htmlCarteStatique } from './carte-statique.js';
 import { afficherDetail, fermerDetail } from './detail.js';
 import { ouvrirSaisie } from './saisie-ui.js';
 import { sauvegarderDansDossier, planifierSauvegardeAuto } from './sauvegarde-auto.js';
 import { majBandeauProtection, retrouverEtRestaurer } from './sauvegarde-auto-ui.js';
+import { htmlBandeauRecap, ouvrirRecap, proposerRecap } from './recap-ui.js';
 import { afficherReglages } from './reglages.js';
 import { afficherProgres, htmlFiltres } from './progres.js';
 import { afficherSegment, mettreAJourPassages, suivreRecherche, recordsDesSorties } from './segments.js';
@@ -24,7 +26,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.15 · mannequin réaliste';
+export const VERSION_APPLI = '0.39.19 · rapports estimés sans transmission électronique';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
@@ -78,6 +80,7 @@ function carteSortie(s, profil, nbRecords = 0) {
         <p class="sortie-nom">${echapper(s.nom || s.nomSport)}</p>
         <p class="sortie-date">${majuscule(fmtJour.format(d))} · ${fmtHeure.format(d)}${s.nom ? ` · ${echapper(s.nomSport)}` : ''}</p>
       </div>
+      ${s.photos?.length ? `<span class="nb-photos" aria-label="${s.photos.length} photo${s.photos.length > 1 ? 's' : ''}">📷<b>${s.photos.length}</b></span>` : ''}
       ${nbRecords ? coupeRecords(nbRecords) : ''}`;
   // avec un tracé : grande carte, titre posé dessus, puces pour colorer le tracé
   if (s.trace?.length > 1) {
@@ -278,6 +281,7 @@ function appliquerDonnees({ version, toutes, profil, records }) {
     groupes.get(cle).push(s);
   }
   afficherBandeau().catch((e) => console.warn('Objectifs', e));
+  { const r = $('bandeau-recap'); const h = htmlBandeauRecap(toutes); r.hidden = !h; if (r.innerHTML !== h) r.innerHTML = h; }
   liste.cumuls = new Map([...groupes].map(([cle, l]) => {
     const dist = l.reduce((a, s) => a + distanceCompteeM(s), 0);
     const temps = l.reduce((a, s) => a + (s.dureeChronoS ?? 0), 0);
@@ -580,6 +584,7 @@ function chercherSegments() {
   // efforts (meilleures puissances) des nouvelles sorties : records et FTP à jour après chaque sortie
   // puis réglage automatique de la FTP (seulement à la hausse)
   toutesLesSorties().then((toutes) => calculerEffortsManquants(toutes))
+    .then(() => calculerVitessesManquantes().catch((e) => console.warn('Vitesses', e)))
     .then(() => reglerFtpAuto())
     .then((h) => {
       if (!h) return;
@@ -797,7 +802,15 @@ async function demarrer() {
   majProtection();
   setTimeout(() => sauvegarderDansDossier().then(majProtection).catch(() => {}), 8000); // une sauvegarde par jour, si l'autorisation est encore là
   chercherSegments();
+  // 1er janvier : récapitulatif animé de l'année qui vient de finir (une seule fois)
+  if (!location.hash) setTimeout(() => proposerRecap(toast).catch((e) => console.warn('Récapitulatif', e)), 1200);
   if (dossier) await synchroniser({ auto: true });
 }
+
+// Récapitulatif de l'année : bandeau de l'accueil (janvier, février) et bloc de Progrès
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-recap]');
+  if (b) ouvrirRecap(Number(b.dataset.recap), { toast }).catch((err) => { console.error(err); toast('Récapitulatif impossible.'); });
+});
 
 demarrer();
