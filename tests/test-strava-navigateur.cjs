@@ -1916,6 +1916,43 @@ async function texteToast(page) {
       verif('courbe « Rapport » présente', await page.evaluate(() => /Rapport/.test(document.querySelector('.courbes')?.textContent ?? '')));
       await page.evaluate(() => { const b = document.querySelector('#bloc-transmission'); b.scrollIntoView(); });
       await page.screenshot({ path: path.join(CAPTURES, 'transmission.png'), fullPage: true });
+      // puce « Rapport » sur la carte (le FIT fabriqué n'a pas de GPS : la puce est pâle, légende absente)
+      verif('carte : puce « Rapport » proposée', (await page.$$eval('.puces-trace .puce-trace', (b) => b.map((x) => x.dataset.mode))).includes('rapport'));
+
+      // segment : deux passages (40-140 s et 300-400 s) -> vitesses et comparaison
+      const idSeg = await page.evaluate(async ([id]) => {
+        const db = await import('./js/db.js');
+        const s = await db.lireSortie(id);
+        const g = { id: 'seg-vit', nom: 'Côte des vitesses', type: 'Montée', points: [[45, 5], [45.001, 5], [45.007, 5]], distanceM: 800, denivelePosM: 30, deniveleNegM: 0, penteMoyPct: 4, altDepartM: 100, altArriveeM: 130, ordre: 1, analyseFaite: true, bbox: [44.99, 4.99, 45.01, 5.01] };
+        const pass = (n, a, b) => ({ id: `seg-vit|${id}|${a}`, segmentId: 'seg-vit', sortieId: id, debut: s.debut + a * 1000, debutS: a, finS: b, dureeS: b - a, iDebut: a, iFin: b, vitesseMoyMs: 8, puissanceMoyW: 250 });
+        await db.ecrireReglage('segments', [...((await db.lireReglage('segments')) ?? []), g]);
+        await db.ecrireReglage('passages', [...((await db.lireReglage('passages')) ?? []), pass(1, 40, 140), pass(2, 300, 400)]);
+        return g.id;
+      }, [idVit]);
+      await page.evaluate((g) => { location.hash = `#segment=${g}`; }, idSeg);
+      await page.waitForSelector('#bloc-vitesses-segment', { timeout: 10000 });
+      await page.waitForFunction(() => !document.documentElement.dataset.transition);
+      await page.evaluate(() => { document.querySelector('#bloc-vitesses-segment details').open = true; });
+      await page.click('[data-action="vitesses-analyser"]');
+      await page.waitForSelector('#bloc-vitesses-segment .vit-table', { timeout: 15000 });
+      const nbLignes = (await page.$$('#bloc-vitesses-segment .vit-table tbody tr')).length;
+      verif('segment : tableau des vitesses, 2 passages, comparaison A / B, 4 courbes', nbLignes >= 2 && (await page.$$('#bloc-vitesses-segment .vit-courbe')).length === 4 && (await page.$$('#bloc-vitesses-segment select[data-vit]')).length === 2, String(nbLignes));
+      const txtVit = await page.textContent('#bloc-vitesses-segment');
+      verif('segment : rapport principal du passage affiché (50×17 puis 34×24)', txtVit.includes('50×17') && txtVit.includes('34×24'), txtVit.replace(/\s+/g, ' ').slice(0, 400));
+      await page.selectOption('#bloc-vitesses-segment select[data-vit="b"]', { index: 0 });
+      await page.waitForTimeout(150);
+      await page.evaluate(() => document.querySelector('#bloc-vitesses-segment').scrollIntoView());
+      await page.screenshot({ path: path.join(CAPTURES, 'segment-vitesses.png'), fullPage: true });
+
+      // usage par vélo (Profil)
+      await page.evaluate(async () => { await (await import('./js/transmission-usage.js')).calculerVitessesManquantes(); });
+      await page.evaluate(() => { location.hash = '#profil'; });
+      await page.waitForSelector('#bloc-velos .velo-usage', { timeout: 10000 });
+      await page.evaluate(() => { document.querySelector('#bloc-velos .velo-usage details').open = true; });
+      const txtUsage = await page.textContent('#bloc-velos .velo-usage');
+      verif('Profil : usage des vitesses du vélo (pignons, plateaux, jamais utilisés)', txtUsage.includes('Pignons') && txtUsage.includes('Plateaux') && txtUsage.includes('Jamais utilisés') && txtUsage.includes('17'), txtUsage.replace(/\s+/g, ' ').slice(0, 300));
+      await page.evaluate(() => document.querySelector('#bloc-velos .velo-usage').scrollIntoView());
+      await page.screenshot({ path: path.join(CAPTURES, 'usage-velo.png'), fullPage: true });
     }
   }
 

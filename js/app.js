@@ -3,6 +3,7 @@
 import { toutesLesSorties, lireReglage, ecrireReglage, viderPartages, versionBase, protegerStockage } from './db.js';
 import { familleSortie, estWorkoutVirtuel, distanceCompteeM, denivelePosCompteM } from './sortie.js';
 import { chargeSortie } from './analyse.js';
+import { calculerVitessesManquantes } from './transmission-usage.js';
 import { lireProfil, calculerEstimationsManquantes, calculerEffortsManquants, reglerFtpAuto } from './profil.js';
 import { htmlCarteStatique } from './carte-statique.js';
 import { afficherDetail, fermerDetail } from './detail.js';
@@ -25,7 +26,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.17 · vitesses et développement';
+export const VERSION_APPLI = '0.39.18 · vitesses, segments et usage';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
@@ -583,6 +584,7 @@ function chercherSegments() {
   // efforts (meilleures puissances) des nouvelles sorties : records et FTP à jour après chaque sortie
   // puis réglage automatique de la FTP (seulement à la hausse)
   toutesLesSorties().then((toutes) => calculerEffortsManquants(toutes))
+    .then(() => calculerVitessesManquantes().catch((e) => console.warn('Vitesses', e)))
     .then(() => reglerFtpAuto())
     .then((h) => {
       if (!h) return;

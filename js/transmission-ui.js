@@ -92,3 +92,27 @@ export function texteCurseurRapport(p) {
   if (p.arriere == null) return '–';
   return `${texteRapport(p.avant, p.arriere)}${p.developpementM ? ` · ${nombre(p.developpementM, 1)} m` : ''}`;
 }
+
+// ---- Usage des vitesses d'un vélo (Profil) ----
+
+const temps = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, '0')}` : `${Math.round(s / 60)} min`);
+const km = (m) => `${nombre(m / 1000, m >= 100000 ? 0 : 1)} km`;
+
+function lignesUsage(liste, total, couleur) {
+  if (!liste.length) return '';
+  const max = Math.max(...liste.map((x) => x.tempsS), 1);
+  return liste.map((x, k) => `<div class="usage-ligne"><span class="usage-dents">${x.dents}</span>
+    <span class="usage-barre"><i style="width:${Math.max(2, Math.round((x.tempsS / max) * 100))}%;background:${couleur(k, liste.length)}"></i></span>
+    <span class="usage-val">${total ? Math.round((x.tempsS / total) * 100) : 0} % · ${temps(x.tempsS)} · ${km(x.distanceM)}</span></div>`).join('');
+}
+
+/** Contenu du menu « Usage des vitesses » d'un vélo (u = usageVelo) ; '' s'il n'y a rien à montrer */
+export function htmlUsageVelo(u) {
+  if (!u || !u.n) return '';
+  return `<p class="aide">Sur ${u.n} sortie${u.n > 1 ? 's' : ''} avec les vitesses enregistrées : ${temps(u.tempsS)} de pédalage, ${km(u.distanceM)}, ${u.changements} changements.</p>
+    <h4 class="sous-titre">Pignons (petit → gros)</h4>
+    <div class="usage">${lignesUsage(u.pignons, u.tempsS, couleurPignon)}</div>
+    ${u.nonUtilises.length ? `<p class="aide">Jamais utilisés : ${u.nonUtilises.map((d) => `<b>${d}</b>`).join(', ')}.</p>` : ''}
+    ${u.plateaux.length ? `<h4 class="sous-titre">Plateaux</h4><div class="usage">${lignesUsage(u.plateaux, u.tempsS, (k, n) => (k === n - 1 ? 'var(--accent)' : 'var(--objectif)'))}</div>` : ''}
+    <p class="bloc-note">Les pignons les plus usés sont ceux où la barre est longue : utile pour décider quand changer la cassette et la chaîne. Temps compté seulement entre deux points enregistrés à moins de 10 s l'un de l'autre.</p>`;
+}

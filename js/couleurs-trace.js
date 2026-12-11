@@ -11,6 +11,7 @@ export const MODES = [
   { cle: 'fc', nom: 'FC' },
   { cle: 'pente', nom: 'Pente' },
   { cle: 'altitude', nom: 'Altitude' },
+  { cle: 'rapport', nom: 'Rapport' },
 ];
 export const MODE_DEFAUT = 'puissance';
 export const VERSION_VALEURS_TRACE = 1;
@@ -72,6 +73,9 @@ export function valeursPoints(pts, indices, { demi = 0, penteMinM = 60 } = {}) {
   if (pts.some((p) => p.puissanceW > 0)) res.puissance = indices.map((i) => { const [a, b] = fen(i); const v = moyenne(pts, a, b, 'puissanceW'); return v == null ? null : Math.round(v); });
   if (pts.some((p) => p.fc > 0)) res.fc = indices.map((i) => { const [a, b] = fen(i); const v = moyenne(pts, a, b, 'fc', false); return v == null ? null : Math.round(v); });
 
+  // rapport engagé (plateau ÷ pignon) : posé par appliquerRapports (transmission.js)
+  if (pts.some((p) => typeof p.rapport === 'number')) res.rapport = indices.map((i) => (typeof pts[i].rapport === 'number' ? Math.round(pts[i].rapport * 100) / 100 : null));
+
   const aAlt = pts.some((p) => typeof p.altitudeM === 'number');
   if (aAlt) {
     const alt = indices.map((i) => { const [a, b] = fen(i); return moyenne(pts, a, b, 'altitudeM'); });
@@ -105,6 +109,7 @@ const rampe = (...c) => c.map(hex);
 const RAMPES = {
   vitesse: rampe('#3b4cc0', '#2fb5c9', '#3fd47a', '#f2dc3a', '#ff7a2f', '#e5243b'),
   pente: rampe('#2b6cf0', '#8fb4f0', '#b9bec8', '#f2dc3a', '#ff9a2f', '#e5484d', '#7a1d3c'),
+  rapport: rampe('#2fb5c9', '#3fd47a', '#f2dc3a', '#ff7a2f', '#e5243b'),
   altitude: rampe('#2f9e6a', '#9acd5a', '#e3d36a', '#c28a4a', '#8a5a3a', '#f4f4f4'),
 };
 const COULEURS_PUISSANCE = ['#9aa3b2', '#4d8ef7', '#37c27b', '#f2dc3a', '#ff9a2f', '#e5484d', '#a855f7'];
@@ -136,7 +141,7 @@ export function modeDisponible(valeurs, mode, ctx = {}) {
   if (!col || !col.some((v) => v != null)) return false;
   if (mode === 'puissance') return !!ctx.ftpW && col.some((v) => v > 0);
   if (mode === 'fc') return !!ctx.fcMaxBpm;
-  if (mode === 'vitesse' || mode === 'altitude') {
+  if (mode === 'vitesse' || mode === 'altitude' || mode === 'rapport') {
     const a = percentile(col, 0.05); const b = percentile(col, 0.95);
     return a != null && b != null && b > a;
   }
@@ -186,8 +191,8 @@ export function legende(valeurs, mode, ctx = {}) {
   if (mode === 'pente') return { type: 'degrade', unite: '%', stops: hexDe(RAMPES.pente), min: '−8', max: '+10' };
   const col = valeurs[mode];
   const a = percentile(col, 0.05); const b = percentile(col, 0.95);
-  const unite = mode === 'vitesse' ? 'km/h' : 'm';
-  const fmt = (v) => (mode === 'vitesse' ? v.toFixed(0) : String(Math.round(v)));
+  const unite = mode === 'vitesse' ? 'km/h' : mode === 'rapport' ? 'plateau ÷ pignon' : 'm';
+  const fmt = (v) => (mode === 'vitesse' ? v.toFixed(0) : mode === 'rapport' ? v.toFixed(1).replace('.', ',') : String(Math.round(v)));
   return { type: 'degrade', unite, stops: hexDe(RAMPES[mode]), min: fmt(a), max: fmt(b) };
 }
 

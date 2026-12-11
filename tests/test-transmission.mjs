@@ -4,9 +4,10 @@
 import { lireFit } from '../js/fit.js';
 import { pointsDetail } from '../js/analyse.js';
 import {
-  changementsVitesse, configTransmission, appliquerRapports, resumeTransmission, listeDents, CASSETTES, texteRapport,
+  resumePassage, profilPassage, resumeVitessesSortie, usageVelo, signatureTransmission, changementsVitesse, configTransmission, appliquerRapports, resumeTransmission, listeDents, CASSETTES, texteRapport,
 } from '../js/transmission.js';
 import { htmlBlocTransmission, texteCurseurRapport, nuagePuissanceCadence } from '../js/transmission-ui.js';
+import { valeursPoints, modeDisponible, legende, morceauxMode, MODES } from '../js/couleurs-trace.js';
 import { htmlRepli } from '../js/format.js';
 import { fauxFitVitesses, DEBUT_VITESSES } from './faux-fit-vitesses.mjs';
 
@@ -43,7 +44,7 @@ for (const forme of ['champs', 'donnee']) {
   egal(`${forme} : 100 s : le pignon change, pas le plateau`, [ch[1].arriereDents, ch[1].changeArriere, ch[1].changeAvant], [21, true, false]);
   egal(`${forme} : 300 s : les deux changent`, [ch[2].avantDents, ch[2].arriereDents, ch[2].changeAvant, ch[2].changeArriere], [34, 24, true, true]);
 
-  const config = configTransmission({ plateaux: [50, 34], cassetteRoute: CASSETTES['11-34'], largeurReelleMm: 30 }, { sport: 2, sousSport: 0 });
+  const config = configTransmission({ plateaux: [50, 34], cassetteRoute: CASSETTES['11-34 (12 v.)'], largeurReelleMm: 30 }, { sport: 2, sousSport: 0 });
   const pts = pointsDetail(lu.records);
   const etat = appliquerRapports(pts, ch, DEBUT, config);
   egal(`${forme} : dents lues dans le fichier`, [etat.avecDonnees, etat.dentsDuFichier], [true, true]);
@@ -72,7 +73,7 @@ for (const forme of ['champs', 'donnee']) {
   const ch = changementsVitesse(lu.events);
   egal('numéros seuls : numéros gardés, pas de dents', [ch[0].avantNum, ch[0].arriereNum, ch[0].arriereDents], [2, 6, null]);
   const pts = pointsDetail(lu.records);
-  const velo = { plateaux: [50, 34], cassetteRoute: CASSETTES['11-34'], numerotation: 'petit', largeurMm: 28 };
+  const velo = { plateaux: [50, 34], cassetteRoute: CASSETTES['11-34 (12 v.)'], numerotation: 'petit', largeurMm: 28 };
   const etat = appliquerRapports(pts, ch, DEBUT, configTransmission(velo, { sport: 2 }));
   // pignon 6 sur 11-12-13-14-15-17-19-21-24-27-30-34 = 17 dents ; plateau 2 = 50 dents
   egal('numéros seuls : pignon 6 = 17 dents, plateau 2 = 50', [etat.dentsDuFichier, pts[50].avant, pts[50].arriere], [false, 50, 17]);
@@ -102,7 +103,7 @@ for (const forme of ['champs', 'donnee']) {
   ];
   const lu = lireFit(fit(evt, 'champs'));
   const ch = changementsVitesse(lu.events);
-  const config = configTransmission({ plateaux: [50, 34], cassetteRoute: CASSETTES['11-34'] }, { sport: 2 });
+  const config = configTransmission({ plateaux: [50, 34], cassetteRoute: CASSETTES['11-34 (12 v.)'] }, { sport: 2 });
   const pts = pointsDetail(lu.records);
   appliquerRapports(pts, ch, DEBUT, config);
   const r = resumeTransmission(pts, ch, config);
@@ -116,6 +117,57 @@ for (const forme of ['champs', 'donnee']) {
 egal('sans événement : rien', changementsVitesse([]), []);
 egal('événements sans vitesse (démarrage, arrêt) : rien', changementsVitesse([{ horodatage: new Date(DEBUT), evenement: 0, typeEvenement: 0 }]), []);
 egal('liste de dents', [listeDents('50, 34'), listeDents('11-12-13'), listeDents('2, 99, 40')], [[50, 34], [11, 12, 13], [40]]);
+
+// Passage sur un segment : de 40 s à 140 s (60 s en 50×17, 40 s en 50×21, un changement de pignon à 100 s)
+{
+  const lu = lireFit(fit(EVT, 'champs'));
+  const ch = changementsVitesse(lu.events);
+  const config = configTransmission({ plateaux: [50, 34], cassetteRoute: CASSETTES['11-34 (12 v.)'], largeurReelleMm: 30 }, { sport: 2 });
+  const pts = pointsDetail(lu.records);
+  pts.forEach((p, i) => { p.distanceM = i * 8; }); // 8 m/s
+  appliquerRapports(pts, ch, DEBUT, config);
+  const m = resumePassage(pts, { iDebut: 40, iFin: 140, debutS: 40, finS: 140 }, ch, config, DEBUT);
+  egal('passage : rapport principal 50×17, 1 changement (pignon)', [texteRapport(m.principal.avant, m.principal.arriere), m.nbChangements, m.nbPignon, m.nbPlateau], ['50×17', 1, 1, 0]);
+  proche('passage : cadence 90, puissance 250', m.cadenceMoy, 90, 0.5);
+  proche('passage : puissance 250 W', m.puissanceMoyW, 250, 0.5);
+  // développement moyen pondéré : 60 s à 6,30 m et 40 s à 5,10 m (50 / 21 × 2,1426)
+  const dev17 = (50 / 17) * 2.1426; const dev21 = (50 / 21) * 2.1426;
+  proche('passage : développement moyen pondéré', m.developpementMoyM, (dev17 * 60 + dev21 * 40) / 100, 0.05);
+  const prof = profilPassage(pts, { iDebut: 40, iFin: 140 }, 11);
+  egal('profil : 11 échantillons, pignon 17 puis 21 (changement à 60 % du passage)', [prof.arriere.length, prof.arriere[0], prof.arriere[5], prof.arriere[6], prof.arriere[10]], [11, 17, 17, 21, 21]);
+  proche('profil : longueur 800 m', prof.longueurM, 800, 0.1);
+  egal('profil : cadence 90, puissance 250 au milieu', [Math.round(prof.cadence[5]), Math.round(prof.puissanceW[5])], [90, 250]);
+  egal('passage sans vitesses : null', resumePassage(pointsDetail(lu.records), { iDebut: 0, iFin: 10, debutS: 0, finS: 10 }, ch, config, DEBUT), null);
+
+  // résumé gardé dans la sortie, puis usage du vélo
+  const velo = { plateaux: [50, 34], cassetteRoute: CASSETTES['11-34 (12 v.)'], cassetteHT: CASSETTES['11-32'] };
+  const sig = signatureTransmission(velo);
+  const pts2 = pointsDetail(lu.records);
+  pts2.forEach((p, i) => { p.distanceM = i * 8; });
+  const v = resumeVitessesSortie(pts2, ch, DEBUT, config, sig);
+  const t = (a, b) => v.r.find((x) => x[0] === a && x[1] === b);
+  egal('résumé de sortie : 50×17 = 100 s et 800 m, nombre de changements', [t(50, 17)?.[2], t(50, 17)?.[4], v.nb, v.v], [100, 800, 5, 1]);
+  egal('résumé de sortie sans changement : liste vide', resumeVitessesSortie(pts2, [], DEBUT, config, sig).r, []);
+  const u = usageVelo([{ vitesses: v }, { vitesses: v }, { vitesses: { v: 1, sig, r: [] } }, {}], velo);
+  egal('usage : 2 sorties, 10 changements', [u.n, u.changements], [2, 10]);
+  egal('usage : pignon 17 = 200 s', u.pignons.find((x) => x.dents === 17).tempsS, 200);
+  egal('usage : plateaux 34 et 50', u.plateaux.map((x) => x.dents), [34, 50]);
+  egal('usage : pignons de la cassette jamais utilisés (ex. 11, 34)', [u.nonUtilises.includes(11), u.nonUtilises.includes(34), u.nonUtilises.includes(17)], [true, true, false]);
+  egal('signature : change avec la cassette', signatureTransmission({ ...velo, cassetteRoute: CASSETTES['11-32'] }) !== sig, true);
+}
+
+// Couleur « Rapport » du tracé
+{
+  const pts = Array.from({ length: 50 }, (_, i) => ({ tS: i, distanceM: i * 8, lat: 45 + i * 1e-4, lon: 5, rapport: i < 25 ? 1.5 : 3.2 }));
+  const idx = pts.map((_, i) => i);
+  const v = valeursPoints(pts, idx);
+  egal('couleur : colonne rapport', [v.rapport?.length, v.rapport?.[0], v.rapport?.[49]], [50, 1.5, 3.2]);
+  egal('couleur : mode Rapport proposé et disponible', [MODES.some((m) => m.cle === 'rapport'), modeDisponible(v, 'rapport', {})], [true, true]);
+  egal('couleur : sans rapport, indisponible', modeDisponible(valeursPoints(pts.map((p) => ({ ...p, rapport: undefined })), idx), 'rapport', {}), false);
+  const leg = legende(v, 'rapport', {});
+  egal('couleur : légende 1,5 → 3,2', [leg.min, leg.max, leg.unite], ['1,5', '3,2', 'plateau ÷ pignon']);
+  egal('couleur : au moins deux couleurs sur le tracé', new Set(morceauxMode(v, 'rapport', {}).map((m) => m.couleur)).size >= 2, true);
+}
 
 console.log(echecs ? `\n${echecs} échec(s)` : '\nTout est bon.');
 process.exit(echecs ? 1 : 0);

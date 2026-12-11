@@ -398,6 +398,7 @@ function tuilesPoint(i, cum, v) {
   if (v.fc?.[i] != null) t.push(tuile('FC', nombre(v.fc[i]), 'bpm', 'fc'));
   if (v.pente?.[i] != null) t.push(tuile('Pente', nombre1(v.pente[i]), '%', 'pente'));
   if (v.altitude?.[i] != null) t.push(tuile('Altitude', nombre(v.altitude[i]), 'm', 'altitude'));
+  if (v.rapport?.[i] != null) t.push(tuile('Rapport', nombre1(v.rapport[i]), 'plateau ÷ pignon', 'rapport'));
   return t.join('');
 }
 

@@ -11,12 +11,15 @@ export const EVENEMENT_PIGNON = 43;
 export const TROU_MAX_S = 10; // comme analyse.js : au-delà, pause (le temps ne compte pas)
 const DIAMETRE_JANTE_MM = 622; // 700c / 29"
 
-// ---- Cassettes courantes (12 vitesses) : point de départ à corriger sur ta cassette ----
+// ---- Cassettes Shimano courantes (dents relevées sur les fiches Shimano / revendeurs) ----
+// 11 vitesses : 105 CS-R7000 (11-30 et 11-32) et CS-HG700 (11-34) ; 12 vitesses : 105 R7100 / Ultegra R8100.
+// Pas de préréglage « de mémoire » pour les autres : on les saisit à la main.
 export const CASSETTES = {
-  '11-30': [11, 12, 13, 14, 15, 16, 17, 19, 21, 24, 27, 30],
-  '11-32': [11, 12, 13, 14, 15, 16, 18, 20, 22, 25, 28, 32],
-  '11-34': [11, 12, 13, 14, 15, 17, 19, 21, 24, 27, 30, 34],
-  '11-36': [11, 12, 13, 14, 15, 17, 19, 21, 24, 27, 30, 36],
+  '11-30': [11, 12, 13, 14, 15, 17, 19, 21, 24, 27, 30],
+  '11-32': [11, 12, 13, 14, 16, 18, 20, 22, 25, 28, 32],
+  '11-34': [11, 13, 15, 17, 19, 21, 23, 25, 27, 30, 34],
+  '11-30 (12 v.)': [11, 12, 13, 14, 15, 16, 17, 19, 21, 24, 27, 30],
+  '11-34 (12 v.)': [11, 12, 13, 14, 15, 17, 19, 21, 24, 27, 30, 34],
 };
 
 /** « 50, 34 » ou « 11-12-13-14 » -> [50, 34] / [11, 12, 13, 14] (nombres de dents, 8 à 80). */
@@ -201,3 +204,131 @@ export const texteRapport = (avant, arriere) => (avant ? `${avant}×${arriere}` 
 
 /** Cassette ou plateaux saisis -> « 11-12-13 » */
 export const texteDents = (liste) => (liste ?? []).join('-');
+
+// ---- Passages sur un segment ----
+
+/**
+ * Les vitesses pendant un passage (points iDebut à iFin de pts, déjà passés par appliquerRapports).
+ * @param {{iDebut: number, iFin: number, debutS: number, finS: number}} passage  (tS relatifs au premier point)
+ * @param {number} t0Ms  heure du premier point
+ * @returns {null | {principal, nbChangements, nbPlateau, nbPignon, cadenceMoy, developpementMoyM, puissanceMoyW, rapports}}
+ */
+export function resumePassage(pts, passage, changements, config, t0Ms) {
+  const morceau = pts.slice(passage.iDebut, passage.iFin + 1);
+  if (morceau.length < 2 || !morceau.some((p) => p.arriere != null)) return null;
+  const a = t0Ms + passage.debutS * 1000;
+  const b = t0Ms + passage.finS * 1000;
+  const dans = changements.filter((c) => c.tMs >= a && c.tMs <= b);
+  const r = resumeTransmission(morceau, dans, config);
+  if (!r) return null;
+  const nbPlateau = dans.filter((c) => c.changeAvant).length;
+  const nbPignon = dans.filter((c) => c.changeArriere).length;
+  const pedale = r.rapports.reduce((s, x) => s + x.pedaleS, 0);
+  const dev = r.rapports.filter((x) => x.developpementM != null);
+  const devPedale = dev.reduce((s, x) => s + x.pedaleS, 0);
+  const cad = r.rapports.filter((x) => x.cadence != null);
+  const cadT = cad.reduce((s, x) => s + x.tempsS, 0);
+  return {
+    principal: r.plusUtilise ?? r.rapports[0],
+    nbChangements: nbPlateau + nbPignon, nbPlateau, nbPignon,
+    cadenceMoy: cadT ? cad.reduce((s, x) => s + x.cadence * x.tempsS, 0) / cadT : null,
+    developpementMoyM: devPedale ? dev.reduce((s, x) => s + x.developpementM * x.pedaleS, 0) / devPedale : null,
+    puissanceMoyW: pedale ? r.rapports.reduce((s, x) => s + (x.puissanceW ?? 0) * x.pedaleS, 0) / pedale : null,
+    rapports: r.rapports,
+  };
+}
+
+/**
+ * Profil d'un passage le long du segment : n échantillons répartis sur la distance (0 -> 100 %).
+ * Pignon et plateau : au point le plus proche ; puissance, cadence : moyenne autour de l'échantillon.
+ * @returns {{d: number[], arriere: (number|null)[], avant: (number|null)[], rapport: (number|null)[], developpementM: (number|null)[], puissanceW: (number|null)[], cadence: (number|null)[], longueurM: number}}
+ */
+export function profilPassage(pts, passage, n = 60) {
+  const morceau = pts.slice(passage.iDebut, passage.iFin + 1);
+  const res = { d: [], arriere: [], avant: [], rapport: [], developpementM: [], puissanceW: [], cadence: [], longueurM: 0 };
+  if (morceau.length < 2) return res;
+  const d0 = morceau[0].distanceM;
+  const L = morceau[morceau.length - 1].distanceM - d0;
+  res.longueurM = L;
+  if (!(L > 0)) return res;
+  const demi = L / (n - 1) / 2;
+  let k = 0;
+  for (let j = 0; j < n; j++) {
+    const cible = d0 + (L * j) / (n - 1);
+    while (k < morceau.length - 1 && morceau[k + 1].distanceM <= cible) k++;
+    const proche = (k < morceau.length - 1 && cible - morceau[k].distanceM > morceau[k + 1].distanceM - cible) ? morceau[k + 1] : morceau[k];
+    const moyenne = (champ) => {
+      let s = 0; let c = 0;
+      for (const p of morceau) if (Math.abs(p.distanceM - cible) <= demi && p[champ] > 0) { s += p[champ]; c++; }
+      return c ? s / c : null;
+    };
+    res.d.push((j / (n - 1)) * 100);
+    res.arriere.push(proche.arriere ?? null);
+    res.avant.push(proche.avant ?? null);
+    res.rapport.push(proche.rapport ?? null);
+    res.developpementM.push(proche.developpementM ?? null);
+    res.puissanceW.push(moyenne('puissanceW'));
+    res.cadence.push(moyenne('cadence'));
+  }
+  return res;
+}
+
+// ---- Usage des vitesses par sortie, puis par vélo ----
+
+export const VERSION_VITESSES = 1;
+
+/** Signature de la transmission d'un vélo : si elle change, les résumés gardés sont refaits */
+export const signatureTransmission = (velo) => [
+  texteDents(listeDents(velo?.plateaux)), texteDents(listeDents(velo?.cassetteRoute)), texteDents(listeDents(velo?.cassetteHT)),
+  velo?.numerotation === 'grand' ? 'g' : 'p',
+].join('|');
+
+/**
+ * Résumé compact gardé dans la sortie : r = [[avant, arriere, tempsS, pedaleS, distanceM], …].
+ * Sans changement de vitesse dans le fichier : { v, sig, r: [] }.
+ */
+export function resumeVitessesSortie(pts, changements, t0Ms, config, signature) {
+  const base = { v: VERSION_VITESSES, sig: signature, r: [] };
+  if (!changements.length || !pts.length) return base;
+  const lu = appliquerRapports(pts, changements, t0Ms, config);
+  if (!lu.avecDonnees) return { ...base, sansDents: lu.numerosSeuls || undefined };
+  const lignes = new Map();
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p = pts[i];
+    const dt = pts[i + 1].tS - p.tS;
+    if (!(dt > 0) || dt > TROU_MAX_S || p.arriere == null) continue;
+    const cle = `${p.avant ?? 0}x${p.arriere}`;
+    const l = lignes.get(cle) ?? [p.avant ?? 0, p.arriere, 0, 0, 0];
+    l[2] += dt;
+    if (p.puissanceW > 0) l[3] += dt;
+    const dd = pts[i + 1].distanceM - p.distanceM;
+    if (dd > 0 && dd < 200) l[4] += dd;
+    lignes.set(cle, l);
+  }
+  return { ...base, r: [...lignes.values()].map((l) => [l[0], l[1], Math.round(l[2]), Math.round(l[3]), Math.round(l[4])]), nb: changements.filter((c) => c.changeAvant).length + changements.filter((c) => c.changeArriere).length };
+}
+
+/**
+ * Usage cumulé d'un vélo : temps et km sur chaque pignon et chaque plateau, pignons jamais utilisés.
+ * @param {object[]} sorties  sorties de ce vélo, avec `vitesses`
+ */
+export function usageVelo(sorties, velo) {
+  const plateaux = new Map(); const pignons = new Map();
+  let n = 0; let tempsS = 0; let distanceM = 0; let changements = 0;
+  for (const s of sorties) {
+    const v = s.vitesses;
+    if (!v || !v.r?.length) continue;
+    n++; changements += v.nb ?? 0;
+    for (const [avant, arriere, t, , d] of v.r) {
+      tempsS += t; distanceM += d;
+      const p = pignons.get(arriere) ?? { dents: arriere, tempsS: 0, distanceM: 0 };
+      p.tempsS += t; p.distanceM += d; pignons.set(arriere, p);
+      if (avant) { const q = plateaux.get(avant) ?? { dents: avant, tempsS: 0, distanceM: 0 }; q.tempsS += t; q.distanceM += d; plateaux.set(avant, q); }
+    }
+  }
+  const cassettes = [velo?.cassetteRoute, velo?.cassetteHT].flatMap((c) => listeDents(c));
+  const connus = croissant([...new Set([...cassettes, ...pignons.keys()])]);
+  const nonUtilises = connus.filter((d) => !pignons.has(d));
+  const trier = (m) => [...m.values()].sort((a, b) => a.dents - b.dents);
+  return { n, tempsS, distanceM, changements, plateaux: trier(plateaux), pignons: trier(pignons), nonUtilises, connus };
+}

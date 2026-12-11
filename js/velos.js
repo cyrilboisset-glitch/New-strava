@@ -3,7 +3,10 @@
 import { lireVelos, ecrireVelos, nouvelIdVelo, bilanVelos } from './profil.js';
 import { toutesLesSorties, mettreAJourSorties } from './db.js';
 import { familleSortie } from './sortie.js';
-import { nombre, echapper, fmtDate } from './format.js';
+import { nombre, echapper, fmtDate, htmlRepli, suivreReplis } from './format.js';
+import { usageVelo } from './transmission.js';
+import { htmlUsageVelo } from './transmission-ui.js';
+import { calculerVitessesManquantes } from './transmission-usage.js';
 import { CASSETTES, listeDents, texteDents } from './transmission.js';
 
 const kmTxt = (m) => `${nombre(Math.round(m / 1000))} km`;
@@ -13,7 +16,7 @@ function optionsVelos(velos, choisi = '', vide = 'Choisir un vélo') {
     .map((v) => `<option value="${v.id}"${v.id === choisi ? ' selected' : ''}>${echapper(v.nom)}</option>`).join('')}`;
 }
 
-const optionsCassette = () => `<option value="">Modèle courant…</option>${Object.keys(CASSETTES).map((k) => `<option value="${k}">${k} (12 vitesses)</option>`).join('')}`;
+const optionsCassette = () => `<option value="">Modèle courant…</option>${Object.keys(CASSETTES).map((k) => `<option value="${k}">${k.replace(' (12 v.)', '')} · ${CASSETTES[k].length} vitesses Shimano</option>`).join('')}`;
 
 function formulaire(v) {
   return `
@@ -58,6 +61,11 @@ export async function afficherVelos(bloc, toast) {
   const sorties = await toutesLesSorties();
   const bilan = bilanVelos(velos, sorties);
   let edition = null; // id du vélo en cours de modification, ou 'nouveau'
+  const usageHtml = (v) => {
+    const u = usageVelo(sorties.filter((s) => s.veloId === v.id), v);
+    const contenu = htmlUsageVelo(u);
+    return contenu ? `<div class="velo-usage">${htmlRepli(`usage-${v.id}`, '⚙️ Usage des vitesses', `${u.n} sortie${u.n > 1 ? 's' : ''}`, contenu)}</div>` : '';
+  };
 
   // Matériel noté sur Strava (archive) pour les sorties vélo, regroupé par nom
   const materiels = new Map();
@@ -81,6 +89,7 @@ export async function afficherVelos(bloc, toast) {
           <p class="velo-km"><b>${kmTxt(b.distanceM)}</b> · ${b.n} sortie${b.n > 1 ? 's' : ''}${b.derniere ? ` · dernière le ${fmtDate.format(b.derniere)}` : ''}${v.kmAvantM ? ` · dont ${kmTxt(v.kmAvantM)} avant l'appli` : ''}${v.poidsKg ? ` · ${nombre(v.poidsKg, 1)} kg` : ''}${v.largeurMm ? ` · pneus ${v.largeurMm} mm${v.largeurReelleMm ? ` (réels ${nombre(v.largeurReelleMm, 1)} mm)` : ''}${v.tubeless ? ' tubeless' : ''}` : ''}${v.plateaux?.length ? ` · plateaux ${[...v.plateaux].reverse().join('/')}` : ''}${v.cassetteRoute?.length ? ` · cassette ${v.cassetteRoute[0]}-${v.cassetteRoute[v.cassetteRoute.length - 1]}` : ''}${v.cassetteHT?.length ? ` (home trainer ${v.cassetteHT[0]}-${v.cassetteHT[v.cassetteHT.length - 1]})` : ''}</p>
         </div>
         <button class="btn secondaire petit" type="button" data-action="modifier" data-id="${v.id}">Modifier</button>
+        ${usageHtml(v)}
       </div>`;
     }).join('');
     const actifs = velos.filter((v) => !v.retire);
@@ -111,6 +120,7 @@ export async function afficherVelos(bloc, toast) {
       ${lots.join('')}`;
     bloc.querySelector('.velo-form input[name="nom"]')?.focus();
   };
+  suivreReplis(bloc);
   rendre();
 
   const recharger = () => afficherVelos(bloc, toast);
@@ -182,6 +192,7 @@ export async function afficherVelos(bloc, toast) {
     if (champs.parDefaut) for (const v of liste) if (v.id !== (id || liste[liste.length - 1].id)) v.parDefaut = false;
     await ecrireVelos(liste);
     toast(`Vélo « ${nom} » enregistré.`);
+    calculerVitessesManquantes().then((n) => { if (n) recharger(); }).catch((e) => console.warn('Vitesses', e));
     await recharger();
   };
 }
