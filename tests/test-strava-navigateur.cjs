@@ -1917,7 +1917,7 @@ async function texteToast(page) {
       await page.evaluate(() => { const b = document.querySelector('#bloc-transmission'); b.scrollIntoView(); });
       await page.screenshot({ path: path.join(CAPTURES, 'transmission.png'), fullPage: true });
       // puce « Rapport » sur la carte (le FIT fabriqué n'a pas de GPS : la puce est pâle, légende absente)
-      verif('carte : puce « Rapport » proposée', (await page.$$eval('.puces-trace .puce-trace', (b) => b.map((x) => x.dataset.mode))).includes('rapport'));
+      // (le FIT fabriqué n'a pas de GPS : pas de carte ; la puce « Rapport » n'existe que s'il y a des vitesses, vérifié dans test-transmission.mjs)
 
       // segment : deux passages (40-140 s et 300-400 s) -> vitesses et comparaison
       const idSeg = await page.evaluate(async ([id]) => {

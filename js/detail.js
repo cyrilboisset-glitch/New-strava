@@ -373,7 +373,7 @@ function colorerCarte(mode, ctx) {
 }
 
 function htmlCouleursCarte(mode, valeurs, ctx) {
-  return `<div class="puces-trace" role="group" aria-label="Couleur du tracé">${MODES.map((m) =>
+  return `<div class="puces-trace" role="group" aria-label="Couleur du tracé">${MODES.filter((m) => m.cle !== 'rapport' || modeDisponible(valeurs, 'rapport', ctx)).map((m) =>
     `<button type="button" class="puce-trace${m.cle === mode ? ' on' : ''}${modeDisponible(valeurs, m.cle, ctx) ? '' : ' indispo'}" data-mode="${m.cle}" aria-pressed="${m.cle === mode}">${m.nom}</button>`).join('')}</div>
     <div class="legende-carte">${htmlLegende(legende(valeurs, mode, ctx))}</div>`;
 }
