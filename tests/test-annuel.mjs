@@ -1,6 +1,6 @@
 // Tests du comparatif annuel : km cumulés, dénivelé par mois, FTP par année, bilan année par année.
 // Valeurs connues d'avance. Lancer : TZ=Europe/Paris node tests/test-annuel.mjs
-import { joursDeLAnnee, jourDeLAnnee, anneesDepuisLeDebut, courbeKmAnnee, kmAuJour, denivelesParMois, kmParMois, ftpQuotidienne, ftpParAnnee, bilanAnnuel } from '../js/annuel.js';
+import { joursDeLAnnee, jourDeLAnnee, anneesDepuisLeDebut, courbeAnnee, cumulAuJour, ftpQuotidienne, ftpParAnnee, ftpDePeriode } from '../js/annuel.js';
 
 process.env.TZ = process.env.TZ || 'Europe/Paris';
 let echecs = 0;
@@ -38,22 +38,22 @@ const sorties = [
 egal('années depuis le début', anneesDepuisLeDebut(sorties, maintenant), [2024, 2025, 2026]);
 egal('aucune sortie : aucune année', anneesDepuisLeDebut([], maintenant), []);
 
-const c24 = courbeKmAnnee(sorties, 2024, maintenant);
-egal('2024 : 366 jours', c24.cumulKm.length, 366);
-egal('2024 : rien avant le 1er mars', c24.cumulKm[59], 0);
-egal('2024 : 60 km le 1er mars (deux sorties)', c24.cumulKm[60], 60);
-egal('2024 : 80 km au 31 décembre', c24.cumulKm[365], 80);
-egal('2024 : total', c24.totalKm, 80);
-const c26 = courbeKmAnnee(sorties, 2026, maintenant);
-egal('2026 : le virtuel ne compte pas, 40 km le 10 janvier', c26.cumulKm[9], 40);
-egal('2026 : 100 km le 15 juin (jour 165)', c26.cumulKm[165], 100);
-egal('2026 : rien après aujourd\'hui', c26.cumulKm[166], null);
-egal('2026 : km au jour 200 = dernier cumul connu', kmAuJour(c26, 200), 100);
-egal('année future : tout vide', courbeKmAnnee(sorties, 2027, maintenant).cumulKm.every((x) => x === null), true);
-
-egal('dénivelé par mois 2024', denivelesParMois(sorties, 2024), [0, 0, 450, 0, 0, 0, 0, 0, 0, 0, 0, 100]);
-egal('dénivelé par mois 2026 (virtuel exclu)', denivelesParMois(sorties, 2026), [300, 0, 0, 0, 0, 800, 0, 0, 0, 0, 0, 0]);
-egal('km par mois 2025', kmParMois(sorties, 2025).map((x) => Math.round(x)), [30, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0]);
+const c24 = courbeAnnee(sorties, 2024, maintenant);
+egal('2024 : 366 jours', c24.cumul.length, 366);
+egal('2024 : rien avant le 1er mars', c24.cumul[59], 0);
+egal('2024 : 60 km le 1er mars (deux sorties)', c24.cumul[60], 60);
+egal('2024 : 80 km au 31 décembre', c24.cumul[365], 80);
+egal('2024 : total', c24.total, 80);
+const c26 = courbeAnnee(sorties, 2026, maintenant);
+egal('2026 : le virtuel ne compte pas, 40 km le 10 janvier', c26.cumul[9], 40);
+egal('2026 : 100 km le 15 juin (jour 165)', c26.cumul[165], 100);
+egal('2026 : rien après aujourd\'hui', c26.cumul[166], null);
+egal('2026 : cumul au jour 200 = dernier cumul connu', cumulAuJour(c26, 200), 100);
+egal('année future : tout vide', courbeAnnee(sorties, 2027, maintenant).cumul.every((x) => x === null), true);
+// temps (en h) et dénivelé : le virtuel garde ses heures mais pas son D+
+egal('2026 : temps cumulé = 3 sorties d\'1 h (le workout virtuel compte son temps)', courbeAnnee(sorties, 2026, maintenant, 'temps').total, 3);
+egal('2026 : dénivelé cumulé (virtuel exclu)', courbeAnnee(sorties, 2026, maintenant, 'denivele').total, 1100);
+egal('2024 : dénivelé le 1er mars = 450 m', courbeAnnee(sorties, 2024, maintenant, 'denivele').cumul[60], 450);
 
 // FTP : estimations au 1er mars 2025 (240 W), au 1er sept. 2025 (250 W), au 1er mars 2026 (260 W)
 const points = [
@@ -78,21 +78,15 @@ egal('2026 : évolution = fin 2026 − fin 2025', a26.evolutionW, 10);
 egal('2026 : pas de valeur après aujourd\'hui', a26.serie[166], null);
 egal('FTP sans estimation', ftpParAnnee([], maintenant), []);
 
-const bilan = bilanAnnuel(sorties, maintenant);
-egal('3 années de bilan', bilan.map((b) => b.annee), [2024, 2025, 2026]);
-const b24 = bilan[0];
-egal('2024 : 3 sorties, 80 km, 550 m, 2 jours actifs', [b24.n, b24.distanceM, b24.denivelePosM, b24.joursActifs], [3, 80000, 550, 2]);
-egal('2024 : plus longue 50 km, plus gros D+ 400', [b24.plusLongueM, b24.plusGrosDenivelePosM], [50000, 400]);
-egal('2024 : meilleur mois = mars (2)', b24.meilleurMois, 2);
-proche('2024 : vitesse moyenne 80 km / 3 h = 26,7 km/h', b24.vitesseKmh, 80 / 3, 0.01);
-egal('2024 : pas de comparaison (première année)', b24.vs, null);
-const b25 = bilan[1];
-egal('2025 : 130 km, +62,5 % de km, durée 5 h', [b25.distanceM, Math.round(b25.vs.distance * 10) / 10, b25.dureeS], [130000, 62.5, 18000]);
-const b26 = bilan[2];
-egal('2026 : en cours, 100 km (virtuel : 0 km mais la sortie compte)', [b26.enCours, b26.distanceM, b26.n], [true, 100000, 3]);
-egal('2026 : « même date » 2025 = 30 km (la sortie du 20 juin est après)', b26.distanceMemeDatePrecedenteM, 30000);
-egal('2026 : comparaison au même jour', [b26.vs.memeDate, Math.round(b26.vs.distance)], [true, 233]);
-egal('2026 : le virtuel garde ses heures mais ni D+ ni km', b26.denivelePosM, 1100);
+// FTP d'une période : mois de mars 2025 = 31 jours à 240 W
+const mars = ftpDePeriode(points, date(2025, 3, 1, 0), date(2025, 4, 1, 0), maintenant);
+egal('FTP de mars 2025 : 240 W partout', [mars.moyenneW, mars.maxW, mars.debutW, mars.finW], [240, 240, 240, 240]);
+egal('FTP de janvier 2025 : pas encore d\'estimation', ftpDePeriode(points, date(2025, 1, 1, 0), date(2025, 2, 1, 0), maintenant), null);
+const sept = ftpDePeriode(points, date(2025, 8, 1, 0), date(2025, 10, 1, 0), maintenant); // août à 240 (31 j), septembre à 250 (30 j)
+proche('FTP août + septembre 2025 : moyenne pondérée', sept.moyenneW, (31 * 240 + 30 * 250) / 61, 0.01);
+egal('FTP août + septembre 2025 : début 240, fin 250', [sept.debutW, sept.finW], [240, 250]);
+egal('FTP d\'une période dans le futur : rien', ftpDePeriode(points, date(2026, 8, 1, 0), date(2026, 9, 1, 0), maintenant), null);
+egal('FTP de 2026 jusqu\'à aujourd\'hui : 250 puis 260 (valeur du 1er mars)', ftpDePeriode(points, date(2026, 1, 1, 0), date(2027, 1, 1, 0), maintenant).finW, 260);
 
 console.log(echecs ? `\n${echecs} échec(s)` : '\nTout est bon.');
 process.exit(echecs ? 1 : 0);

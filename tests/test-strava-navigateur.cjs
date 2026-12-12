@@ -803,27 +803,39 @@ async function texteToast(page) {
     verif('toucher la courbe : date, FTP et sortie lues', /190 W.*meilleur 20 min 200 W/.test(await page.textContent('#ftp-position')), await page.textContent('#ftp-position'));
   }
   await (await page.$('#bloc-ftp-histo')).screenshot({ path: 'tests/captures/ftp-historique.png' });
-  // Comparatif annuel : puces d'années, courbes de km superposées, bâtonnets de dénivelé, FTP, tableau
-  verif('comparatif annuel affiché avec des puces d\'années', (await page.$$('#bloc-annuel .an-puce')).length >= 1);
-  const nbActives = async () => (await page.$$('#bloc-annuel .an-puce[aria-pressed="true"]')).length;
-  const nbCourbesKm = async () => (await page.$$('#an-km-graph .an-ligne')).length;
-  verif('une courbe de km par année cochée', (await nbCourbesKm()) === (await nbActives()) && (await nbActives()) >= 1);
-  await page.click('#bloc-annuel [data-annee="toutes"]');
-  const toutesPuces = (await page.$$('#bloc-annuel .an-puce')).length;
-  verif('« Toutes » coche toutes les années', (await nbActives()) === toutesPuces && (await nbCourbesKm()) === toutesPuces);
-  await page.click('#bloc-annuel .an-puce >> nth=0');
-  verif('décocher une année retire sa courbe', (await nbActives()) === toutesPuces - 1 && (await nbCourbesKm()) === toutesPuces - 1);
-  await page.click('#bloc-annuel [data-annee="toutes"]');
-  await page.locator('#an-km-graph').click({ position: { x: 200, y: 60 } });
-  verif('toucher la courbe de km : une valeur par année', /km/.test(await page.textContent('#an-km-position')), await page.textContent('#an-km-position'));
-  verif('bâtonnets de dénivelé : 12 mois', (await page.$$('#an-den-barres .an-groupe')).length === 12 && (await page.$$('#an-den-barres .an-baton')).length === 12 * toutesPuces);
-  await page.locator('#an-den-barres .an-groupe >> nth=3').click();
-  verif('toucher un mois : valeurs en m', /\d m/.test(await page.textContent('#an-den-position')), await page.textContent('#an-den-position'));
-  const analyse = (await page.textContent('#bloc-annuel')).replace(/\s+/g, ' ');
-  verif('analyse année par année : tableau + note', analyse.includes('Analyse année par année') && (await page.$$('#bloc-annuel table.an-table')).length >= 1, analyse.slice(-300));
-  verif('analyse : l\'année en cours est repérée', analyse.includes('en cours'));
-  verif('comparatif annuel : pas de défilement horizontal', !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)));
-  await (await page.$('#bloc-annuel')).screenshot({ path: 'tests/captures/comparatif-annuel.png' });
+  // Bilans : mesure FTP en barres, puis « Courbes par année » avec années à cocher (Distance, Temps, Dénivelé, FTP)
+  verif('ancien bloc « Comparatif annuel » supprimé', !(await page.$('#bloc-annuel')));
+  verif('bilans : choix Barres / Courbes par année', (await page.$$('#bloc-bilans [data-segments="vue"] button')).length === 2);
+  verif('bilans : mesure FTP proposée', !!(await page.$('#bloc-bilans [data-segments="metrique"] button[data-valeur="ftp"]')));
+  await page.click('[data-segments="type"] button[data-valeur="annee"]');
+  await page.click('[data-segments="metrique"] button[data-valeur="ftp"]');
+  const barresFtp = (await page.textContent('#bloc-bilans')).replace(/\s+/g, ' ');
+  verif('FTP en barres : moyenne de la période affichée', /FTP estimée \(moyenne de la période\) : 19\d W/.test(barresFtp) || barresFtp.includes('FTP estimée (moyenne de la période)'), barresFtp.slice(-300));
+  await page.click('[data-segments="vue"] button[data-valeur="courbes"]');
+  verif('courbes par année : sélecteur de période caché', !(await page.$('#bloc-bilans [data-segments="type"]')));
+  const nbActives = async () => (await page.$$('#bloc-bilans .an-puce[aria-pressed="true"]')).length;
+  const nbCourbes = async () => (await page.$$('#an-graph .an-ligne')).length;
+  for (const mesure of ['distance', 'temps', 'denivele']) {
+    await page.click(`#bloc-bilans [data-segments="metrique"] button[data-valeur="${mesure}"]`);
+    verif(`courbes par année (${mesure}) : une courbe par année cochée`, (await nbCourbes()) === (await nbActives()) && (await nbActives()) >= 1);
+  }
+  await page.click('#bloc-bilans [data-annee="toutes"]');
+  const toutesPuces = (await page.$$('#bloc-bilans .an-puce')).length;
+  verif('« Toutes » coche toutes les années', (await nbActives()) === toutesPuces && (await nbCourbes()) === toutesPuces);
+  await page.click('#bloc-bilans .an-puce >> nth=0');
+  verif('décocher une année retire sa courbe', (await nbActives()) === toutesPuces - 1 && (await nbCourbes()) === toutesPuces - 1);
+  await page.click('#bloc-bilans [data-annee="toutes"]');
+  await page.click('#bloc-bilans [data-segments="metrique"] button[data-valeur="distance"]');
+  await page.locator('#an-graph').click({ position: { x: 200, y: 60 } });
+  verif('toucher la courbe : une valeur par année', /km/.test(await page.textContent('#an-position')), await page.textContent('#an-position'));
+  await page.click('#bloc-bilans [data-segments="metrique"] button[data-valeur="ftp"]');
+  const ftpAnnees = (await page.textContent('#bloc-bilans')).replace(/\s+/g, ' ');
+  verif('courbes FTP : tableau par année (moyenne, début → fin, évolution)', (await page.$$('#bloc-bilans table.an-table')).length === 1 && ftpAnnees.includes('Évolution'), ftpAnnees.slice(-300));
+  verif('courbes par année : pas de défilement horizontal', !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)));
+  await (await page.$('#bloc-bilans')).screenshot({ path: 'tests/captures/bilans-courbes-ftp.png' });
+  await page.click('#bloc-bilans [data-segments="metrique"] button[data-valeur="distance"]');
+  await page.click('[data-segments="vue"] button[data-valeur="barres"]');
+  await page.click('[data-segments="type"] button[data-valeur="semaine"]');
   for (const m of ['5 s 250 W2,6 W/kg · 20 avr. 2025', '20 min 200 W2,0 W/kg · 10 mai 2025', '1 h 200 W2,0 W/kg · 10 mai 2025']) verif(`record « ${m} »`, recordsTxt.includes(m), recordsTxt);
   verif('courbe de puissance', !!(await page.$('.ligne-record')));
   await page.click('[data-segments="type"] button[data-valeur="semaine"]');

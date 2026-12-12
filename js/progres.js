@@ -1,8 +1,8 @@
 // Page Progrès : objectifs (semaine / mois / année), bilans, forme et fatigue,
 // records de puissance (avec courbe de puissance).
 import { htmlBlocRecap } from './recap-ui.js';
-import { blocAnnuel, installerAnnuel, basculerAnnee } from './annuel-ui.js';
-import { anneesDepuisLeDebut } from './annuel.js';
+import { htmlCourbesAnnees, installerCourbesAnnees, basculerAnnee } from './annuel-ui.js';
+import { anneesDepuisLeDebut, ftpDePeriode } from './annuel.js';
 import { toutesLesSorties, lireReglage, ecrireReglage } from './db.js';
 import { familleSortie } from './sortie.js';
 import { UNITES_OBJECTIF, OBJECTIFS_MUSCU, sortiesObjectif, valeurObjectif, anneau, etatAvancement } from './objectifs.js';
@@ -20,7 +20,10 @@ const METRIQUES = {
   distance: { nom: 'Distance', valeur: (p) => p.distanceM / 1000, texte: (p) => `${km(p.distanceM)} km` },
   temps: { nom: 'Temps', valeur: (p) => p.dureeS / 3600, texte: (p) => duree(p.dureeS) },
   denivele: { nom: 'Dénivelé', valeur: (p) => p.denivelePosM, texte: (p) => `${nombre(p.denivelePosM)} m` },
+  // FTP estimée : moyenne des FTP de chaque jour de la période (rien tant qu'il n'y a pas d'estimation)
+  ftp: { nom: 'FTP', valeur: (p) => p.ftp?.moyenneW ?? 0, texte: (p) => (p.ftp ? `${nombre(p.ftp.moyenneW)} W` : '–') },
 };
+const VUES = { barres: 'Barres', courbes: 'Courbes par année' };
 // Plages de la courbe de forme : 'j90', 'j365', 'a2025' (année civile), 'tout'
 function plagesForme(tout) {
   const annees = [...new Set(tout.map((j) => new Date(j.jour).getFullYear()))].sort((a, b) => b - a);
@@ -42,7 +45,7 @@ const fmtSemaine = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'sh
 const fmtMoisCourt = new Intl.DateTimeFormat('fr-FR', { month: 'short' });
 const fmtMoisLong = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' });
 
-const etat = { type: 'semaine', metrique: 'distance', choix: null, plage: 'j90', plageFtp: 'tout' };
+const etat = { type: 'semaine', metrique: 'distance', choix: null, plage: 'j90', plageFtp: 'tout', vue: 'barres' };
 let calculEnCours = null;
 let edition = null; // objectif en cours de saisie : null, 'nouveau' ou son id
 
@@ -250,25 +253,48 @@ function libellePeriode(p, type, maintenantMs, long) {
   return long && actuelle ? `Cette année (${an})` : String(an);
 }
 
-function blocBilans(sorties, maintenantMs) {
+function blocBilans(sorties, toutes, maintenantMs) {
+  const mesures = Object.fromEntries(Object.entries(METRIQUES).map(([k, v]) => [k, v.nom]));
+  // Courbes par année : une courbe par année superposée, années à cocher
+  if (etat.vue === 'courbes') {
+    return `
+  <section class="carte bloc" id="bloc-bilans">
+    ${segments('vue', VUES, etat.vue)}
+    ${segments('metrique', mesures, etat.metrique)}
+    ${htmlCourbesAnnees(sorties, toutes, etat.metrique, maintenantMs)}
+  </section>`;
+  }
   const periodes = bilanPeriodes(sorties, etat.type, NB_PERIODES[etat.type], maintenantMs);
+  const pointsFtp = etat.metrique === 'ftp' ? historiqueFtp(toutes) : [];
+  if (etat.metrique === 'ftp') for (const x of periodes) x.ftp = ftpDePeriode(pointsFtp, x.debut, x.fin, maintenantMs);
   if (etat.choix === null || etat.choix >= periodes.length) etat.choix = periodes.length - 1;
   const p = periodes[etat.choix];
   const m = METRIQUES[etat.metrique];
   const valeurs = periodes.map(m.valeur);
   const max = Math.max(...valeurs, 1e-9);
+  // FTP : l'échelle ne part pas de zéro (sinon 190 W et 236 W se ressemblent trop)
+  const avecValeur = valeurs.filter((v) => v > 0);
+  const base = etat.metrique === 'ftp' && avecValeur.length ? Math.floor(Math.min(...avecValeur) * 0.9) : 0;
   const pas = periodes.length > 8 ? 3 : 1; // une étiquette sur trois
   const barres = periodes.map((x, i) => {
-    const h = valeurs[i] > 0 ? Math.max(2, (valeurs[i] / max) * 100) : 0;
+    const h = valeurs[i] > 0 ? Math.max(2, ((valeurs[i] - base) / (max - base || 1)) * 100) : 0;
     const etiquette = (periodes.length - 1 - i) % pas === 0 ? libellePeriode(x, etat.type, maintenantMs, false) : '';
     return `<button type="button" class="barre-col" data-i="${i}" aria-pressed="${i === etat.choix}"
       aria-label="${libellePeriode(x, etat.type, maintenantMs, true)} : ${m.texte(x)}">
       <span class="barre-zone"><span class="bilan-barre" style="height:${h.toFixed(1)}%;--i:${i}"></span></span>
       <span class="barre-etiquette">${etiquette}</span></button>`;
   }).join('');
-  const moyenne = periodes.length ? periodes.reduce((a, x) => a + m.valeur(x), 0) / periodes.length : 0;
+  const nonVides = periodes.filter((x) => m.valeur(x) > 0);
+  const moyenne = nonVides.length && etat.metrique === 'ftp' ? nonVides.reduce((a, x) => a + m.valeur(x), 0) / nonVides.length
+    : periodes.length ? periodes.reduce((a, x) => a + m.valeur(x), 0) / periodes.length : 0;
+  const note = etat.metrique === 'ftp'
+    ? `FTP estimée (moyenne de la période) : ${p.ftp ? `<b>${nombre(p.ftp.moyenneW)} W</b>, de ${nombre(p.ftp.debutW)} à ${nombre(p.ftp.finW)} W (max ${nombre(p.ftp.maxW)} W)` : 'pas encore d\'estimation'}.
+      Moyenne sur ${nonVides.length} ${NOMS_TYPES[etat.type].toLowerCase()} avec une FTP : ${nombre(moyenne)} W. L'échelle des barres ne part pas de zéro.`
+    : `Moyenne sur ${periodes.length} ${NOMS_TYPES[etat.type].toLowerCase()} : ${
+      etat.metrique === 'temps' ? duree(moyenne * 3600) : etat.metrique === 'distance' ? `${nombre(moyenne, 1)} km` : `${nombre(moyenne)} m`}.`;
   return `
   <section class="carte bloc" id="bloc-bilans">
+    ${segments('vue', VUES, etat.vue)}
     ${segments('type', NOMS_TYPES, etat.type)}
     <h2 class="periode-titre">${libellePeriode(p, etat.type, maintenantMs, true)}</h2>
     <div class="stats stats-4">
@@ -277,10 +303,9 @@ function blocBilans(sorties, maintenantMs) {
       <div><span class="stat-label">Dénivelé</span><span class="stat-val">${nombre(p.denivelePosM)}<small>m</small></span></div>
       <div><span class="stat-label">Sorties</span><span class="stat-val">${p.n}</span></div>
     </div>
-    ${segments('metrique', Object.fromEntries(Object.entries(METRIQUES).map(([k, v]) => [k, v.nom])), etat.metrique)}
+    ${segments('metrique', mesures, etat.metrique)}
     <div class="barres" role="group" aria-label="${m.nom} par période">${barres}</div>
-    <p class="bloc-note">Touchez une barre pour voir sa période. Moyenne sur ${periodes.length} ${NOMS_TYPES[etat.type].toLowerCase()} : ${
-      etat.metrique === 'temps' ? duree(moyenne * 3600) : etat.metrique === 'distance' ? `${nombre(moyenne, 1)} km` : `${nombre(moyenne)} m`}.</p>
+    <p class="bloc-note">Touchez une barre pour voir sa période. ${note}</p>
   </section>`;
 }
 
@@ -556,15 +581,14 @@ export async function afficherProgres(page, options, maintenantMs = Date.now()) 
     page.innerHTML = `
     ${familles.size > 1 ? `<nav class="filtres" aria-label="Type d'activité">${filtresHtml}</nav>` : ''}
     ${blocObjectifs(objectifs, toutes, profil, maintenantMs)}
-    ${blocBilans(sorties, maintenantMs)}
+    ${blocBilans(sorties, toutes, maintenantMs)}
     ${blocForme(toutes, profil, maintenantMs)}
     ${blocFtpHistorique(toutes, profil, hausses, maintenantMs)}
-    ${blocAnnuel(sorties, toutes, maintenantMs)}
     ${htmlBlocRecap(toutes, maintenantMs)}
     ${blocRecords(sorties, maintenantMs, calcul, profil.poidsKg)}`;
     installerCurseurForme(page, toutes, profil, maintenantMs);
     installerCurseurFtp(page, toutes, profil, maintenantMs);
-    installerAnnuel(page, sorties, toutes, maintenantMs);
+    if (etat.vue === 'courbes') installerCourbesAnnees(page, sorties, toutes, etat.metrique, maintenantMs);
     suivreReplis(page.querySelector('#bloc-objectifs'));
     installerCourbesObjectifs(page, objectifs, toutes, profil, maintenantMs);
   };
@@ -614,9 +638,8 @@ export async function afficherProgres(page, options, maintenantMs = Date.now()) 
     }
     const an = e.target.closest('[data-annee]');
     if (an) {
-      basculerAnnee(an.dataset.annee, anneesDepuisLeDebut(sorties, maintenantMs));
-      page.querySelector('#bloc-annuel').outerHTML = blocAnnuel(sorties, toutes, maintenantMs);
-      installerAnnuel(page, sorties, toutes, maintenantMs);
+      basculerAnnee(an.dataset.annee, anneesDepuisLeDebut(toutes, maintenantMs));
+      rendre();
       return;
     }
     const f = e.target.closest('.filtre');
@@ -627,6 +650,7 @@ export async function afficherProgres(page, options, maintenantMs = Date.now()) 
       const v = seg.dataset.valeur;
       if (nom === 'type') { etat.type = v; etat.choix = null; }
       else if (nom === 'metrique') etat.metrique = v;
+      else if (nom === 'vue') etat.vue = v;
       else if (nom === 'plage') etat.plage = v;
       else if (nom === 'plageFtp') etat.plageFtp = v;
       rendre();
