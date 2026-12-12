@@ -1,5 +1,6 @@
 // Sauvegarde complète dans un zip (sorties, fichiers d'origine, réglages),
 // et restauration de ce zip (par « Importer un fichier »).
+import { modeApk, enregistrerNatif } from './apk.js';
 import { toutesLesSorties, lireFichier, sortieExiste, enregistrerSortie, lireReglage, ecrireReglage, ecrireFichier } from './db.js';
 
 export const NOM_INDEX = 'sauvegarde-mes-sorties.json';
@@ -74,6 +75,10 @@ export async function creerSauvegarde(progression = () => {}) {
 
 /** Propose le fichier : enregistrement dans Téléchargements. */
 export function telecharger(blob, nomFichier) {
+  if (modeApk) { // l'APK n'a pas de téléchargement de navigateur : enregistrement dans Téléchargements
+    enregistrerNatif(blob, nomFichier).catch((e) => alert(`Enregistrement impossible : ${e.message}`));
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

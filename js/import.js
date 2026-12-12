@@ -1,6 +1,7 @@
 // Import des sorties : depuis le zip de Gadgetbridge, l'archive Strava
 // (export du compte), un fichier seul (.fit, .gpx, .tcx, compressés .gz
 // ou non), ou le dossier d'export choisi sur le téléphone.
+import { dossierMemoriseNatif } from './apk.js';
 import { lireFit, TYPE_FICHIER_ACTIVITE } from './fit.js';
 import { resumerSortie, identifiantSortie, nomSport, familleSortie } from './sortie.js';
 import { lireVelos } from './profil.js';
@@ -252,7 +253,9 @@ export async function choisirDossier() {
 }
 
 export async function dossierMemorise() {
-  try { return (await lireReglage('dossier')) ?? null; } catch { return null; }
+  let dossier = null;
+  try { dossier = (await lireReglage('dossier')) ?? null; } catch { /* réglage illisible */ }
+  return dossier ?? dossierMemoriseNatif('gadgetbridge');
 }
 
 // 'granted', 'prompt' ou 'denied'
