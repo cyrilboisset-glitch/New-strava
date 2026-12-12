@@ -1,6 +1,7 @@
 // Page Progrès : objectifs (semaine / mois / année), bilans, forme et fatigue,
 // records de puissance (avec courbe de puissance).
 import { htmlBlocRecap } from './recap-ui.js';
+import { htmlBlocMontage } from './montage-ui.js';
 import { htmlCourbesAnnees, installerCourbesAnnees, basculerAnnee } from './annuel-ui.js';
 import { anneesDepuisLeDebut, ftpDePeriode } from './annuel.js';
 import { toutesLesSorties, lireReglage, ecrireReglage } from './db.js';
@@ -585,6 +586,7 @@ export async function afficherProgres(page, options, maintenantMs = Date.now()) 
     ${blocForme(toutes, profil, maintenantMs)}
     ${blocFtpHistorique(toutes, profil, hausses, maintenantMs)}
     ${htmlBlocRecap(toutes, maintenantMs)}
+    ${htmlBlocMontage()}
     ${blocRecords(sorties, maintenantMs, calcul, profil.poidsKg)}`;
     installerCurseurForme(page, toutes, profil, maintenantMs);
     installerCurseurFtp(page, toutes, profil, maintenantMs);

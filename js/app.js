@@ -12,6 +12,7 @@ import { ouvrirSaisie } from './saisie-ui.js';
 import { sauvegarderDansDossier, planifierSauvegardeAuto } from './sauvegarde-auto.js';
 import { majBandeauProtection, retrouverEtRestaurer, proposerRestaurationMemorisee } from './sauvegarde-auto-ui.js';
 import { htmlBandeauRecap, ouvrirRecap, proposerRecap } from './recap-ui.js';
+import { ouvrirMontage } from './montage-ui.js';
 import { afficherReglages } from './reglages.js';
 import { afficherProgres, htmlFiltres } from './progres.js';
 import { afficherSegment, mettreAJourPassages, suivreRecherche, recordsDesSorties } from './segments.js';
@@ -27,7 +28,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.22 · Carrés explorés comme StatHunter';
+export const VERSION_APPLI = '0.39.23 · Réalisateur de vidéos (reels, stories, YouTube)';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
@@ -822,6 +823,8 @@ async function demarrer() {
 
 // Récapitulatif de l'année : bandeau de l'accueil (janvier, février) et bloc de Progrès
 document.addEventListener('click', (e) => {
+  const mont = e.target.closest('[data-montage]');
+  if (mont) { ouvrirMontage({ type: mont.dataset.montage, toast }).catch((err) => { console.error(err); toast('Vidéo impossible.'); }); return; }
   const b = e.target.closest('[data-recap]');
   if (b) ouvrirRecap(Number(b.dataset.recap), { toast }).catch((err) => { console.error(err); toast('Récapitulatif impossible.'); });
 });

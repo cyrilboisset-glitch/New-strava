@@ -1363,3 +1363,32 @@ html.recap-ouvert, html.recap-ouvert body { overflow: hidden; }
 .an-table small { font-size: 10px; color: var(--texte-3); font-weight: 600; }
 .an-plus { color: var(--avance); }
 .an-moins { color: var(--retard); }
+
+/* ---- Réalisateur de vidéos ---- */
+.partage-sortie { display: grid; gap: 8px; }
+.dialogue.montage { width: min(96vw, 560px); max-height: 94vh; }
+.montage-tete { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.montage-tete h2 { margin: 0; font-size: 20px; }
+.montage-reglages { display: grid; gap: 8px; }
+.montage-ligne { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.montage-etiquette { align-self: center; font-size: 13px; color: var(--texte-2); padding: 0 6px; white-space: nowrap; }
+.montage-apercu-zone { margin: 10px 0 4px; display: grid; justify-items: center; gap: 4px; }
+.montage-apercu { width: auto; max-width: 100%; max-height: 52vh; border-radius: 14px; background: #0f0e0d; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+.montage-etat { margin: 0; text-align: center; }
+.montage-lecteur { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; margin: 6px 0; }
+.montage-lecteur input[type="range"] { width: 100%; accent-color: var(--accent); }
+.montage-temps { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--texte-2); min-width: 84px; text-align: right; }
+.montage-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.montage-scene { padding: 8px 10px; border: 1px solid var(--ligne); border-radius: 12px; background: var(--surface-2); }
+.montage-scene.inactive { opacity: .55; }
+.montage-scene-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.montage-scene-outils { display: inline-flex; align-items: center; gap: 4px; }
+.montage-duree { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; font-size: 14px; }
+.montage-textes { margin-top: 6px; font-size: 14px; }
+.montage-textes summary { cursor: pointer; color: var(--texte-2); }
+.montage-actions { display: flex; gap: 8px; margin: 12px 0 6px; }
+.montage-actions .btn { flex: 1; }
+.montage-progres > div { height: 10px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
+.montage-progres > div > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
+.montage-video { width: 100%; max-height: 60vh; border-radius: 14px; background: #000; }
+.aide.erreur { color: var(--danger); }
