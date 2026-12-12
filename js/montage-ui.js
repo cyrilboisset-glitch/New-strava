@@ -112,10 +112,11 @@ export async function ouvrirMontage({ type = 'sortie', sortie = null, pts = null
 
   const remplirLaquelle = () => {
     const l = listePeriodes();
+    // une sortie ouverte hors des 60 plus récentes est ajoutée en tête (avant le choix : sinon la
+    // vidéo partait sur la sortie la plus récente au lieu de celle ouverte)
+    if (e.type === 'sortie' && sortie && !l.some((x) => x.cle === sortie.id)) l.unshift({ cle: sortie.id, titre: `${fmtDate.format(new Date(sortie.debut))} · ${sortie.nom || sortie.nomSport || 'Sortie'}`, s: sortie });
     if (e.type === 'sortie') { if (!l.some((x) => x.cle === e.sortieId)) e.sortieId = sortie && l.some((x) => x.cle === sortie.id) ? sortie.id : l[0]?.cle ?? null; }
     else if (!l.some((x) => x.refMs === e.refMs)) e.refMs = l[0]?.refMs ?? null;
-    // une sortie ouverte hors des 60 plus récentes est ajoutée en tête
-    if (e.type === 'sortie' && sortie && !l.some((x) => x.cle === sortie.id)) l.unshift({ cle: sortie.id, titre: `${fmtDate.format(new Date(sortie.debut))} · ${sortie.nom || sortie.nomSport || 'Sortie'}`, s: sortie });
     $('#montage-laquelle').innerHTML = l.map((x) => `<option value="${echapper(String(e.type === 'sortie' ? x.cle : x.refMs))}"${(e.type === 'sortie' ? x.cle === e.sortieId : x.refMs === e.refMs) ? ' selected' : ''}>${echapper(x.titre)}</option>`).join('');
   };
 

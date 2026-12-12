@@ -28,7 +28,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.23 · Réalisateur de vidéos (reels, stories, YouTube)';
+export const VERSION_APPLI = '0.39.24 · Vidéo d’une ancienne sortie corrigée';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
