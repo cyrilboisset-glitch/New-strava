@@ -36,6 +36,7 @@ export async function creerSauvegarde(progression = () => {}) {
       ftpAuto: await lireReglage('ftpAuto') ?? null,
       ftpHausses: await lireReglage('ftpHausses') ?? null,
       pression: await lireReglage('pression') ?? null,
+      domicile: await lireReglage('domicile') ?? null,
     },
     sorties: [],
     tracesCompletes: [],
@@ -100,7 +101,7 @@ export async function restaurerSauvegarde(zip, bilan, connues, progression = () 
   for (const t of index.tracesCompletes ?? []) {
     if (t?.id && (await lireReglage(`trace:${t.id}`)) == null) await ecrireReglage(`trace:${t.id}`, t);
   }
-  for (const cle of ['ftpW', 'fcMaxBpm', 'poidsKg', 'velos', 'segments', 'passages', 'puissanceParcoursW', 'traces', 'objectifs', 'segmentsCompteur', 'ftpAuto', 'ftpHausses', 'pression']) {
+  for (const cle of ['ftpW', 'fcMaxBpm', 'poidsKg', 'velos', 'segments', 'passages', 'puissanceParcoursW', 'traces', 'objectifs', 'segmentsCompteur', 'ftpAuto', 'ftpHausses', 'pression', 'domicile']) {
     if (index.reglages?.[cle] && (await lireReglage(cle)) == null) await ecrireReglage(cle, index.reglages[cle]);
   }
   let i = 0;

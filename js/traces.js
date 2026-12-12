@@ -1,6 +1,7 @@
 // Onglet « Tracés » : créer un parcours sur la carte (calcul de route vélo
 // BRouter), voir son profil et sa 3D, l'enregistrer, l'exporter en GPX.
-import { lireReglage, ecrireReglage, toutesLesSorties } from './db.js';
+import { lireReglage, ecrireReglage, toutesLesSorties, versionBase } from './db.js';
+import { tuilesVisitees, statsCarres, boiteTuiles, decoderTuile, departHabituel, pointsApresToucher, numeroTuile } from './carres.js';
 import { lireProfil, lireVelos, ecrireVelos } from './profil.js';
 import { pressionPneus, statsDescente, enPsi, REVETEMENTS, EQUIPEMENT_KG, GONFLAGE_C } from './pression-pneus.js';
 import {
@@ -31,6 +32,8 @@ const COULEUR_SEGMENT = '#1e88e5';
 // Vent : prévisions gardées pour le tracé en cours, plan (heures × sens), heure choisie, couleurs
 const vent = { series: null, jour: 0, plan: null, choix: null, couleurs: false, erreur: '', enCours: false };
 const oublierVent = () => Object.assign(vent, { series: null, plan: null, choix: null, erreur: '' });
+// Carrés explorés (comme StatHunter) : tuiles vues par toutes les sorties, « chez moi », mode « placer chez moi »
+const carres = { actif: false, visitees: null, stats: null, version: -1, domicile: null, placer: false, couche: null, rendu: null, enCalcul: false };
 let carte = null;
 let couches = null;
 let vue3d = null;
@@ -38,7 +41,7 @@ let toastFn = () => {};
 
 export function fermerTraces() {
   if (vue3d) { vue3d.detruire(); vue3d = null; }
-  if (carte) { retirerCarte(carte); carte = null; couches = null; }
+  if (carte) { retirerCarte(carte); carte = null; couches = null; carres.couche = null; carres.rendu = null; carres.placer = false; }
 }
 
 export { retirerCarte };
@@ -153,8 +156,10 @@ export async function afficherTraces(page, toast, idAOuvrir = null) {
           <button class="btn secondaire petit" type="button" data-a="boucle" title="Revenir au point de départ">⟲ Boucle</button>
           <button class="btn secondaire petit" type="button" data-a="inverser" title="Parcourir dans l'autre sens">⇄ Inverser</button>
           <button class="btn secondaire petit" type="button" data-a="position" title="Centrer sur ma position">◎</button>
+          <button class="btn secondaire petit" type="button" data-a="carres" id="btn-carres" aria-pressed="false" title="Carrés explorés, comme StatHunter">▦ Carrés</button>
           <button class="btn secondaire petit danger" type="button" data-a="effacer">Effacer</button>
         </div>
+        <div class="panneau-carres" id="panneau-carres" hidden></div>
       </div>
       <p class="aide etat-flottant" id="trace-etat"></p>
       <button class="btn principal bouton-creer" type="button" data-a="gpx">⬇ Créer le GPX</button>
@@ -224,12 +229,16 @@ export async function afficherTraces(page, toast, idAOuvrir = null) {
       maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(carte);
     couches = L.layerGroup().addTo(carte);
-    carte.on('click', (e) => { ed.points.push([e.latlng.lat, e.latlng.lng]); recalculer(page, profil); });
+    carres.domicile = (await lireReglage('domicile')) ?? null;
+    carres.actif = !!(await lireReglage('carresActifs'));
+    carte.on('click', (e) => { toucherCarte(page, profil, [e.latlng.lat, e.latlng.lng]); });
+    carte.on('moveend', () => dessinerCarres());
     if (ed.points.length) carte.fitBounds(L.latLngBounds(ed.route?.coords.map((c) => [c[0], c[1]]) ?? ed.points), { padding: [24, 24], animate: false });
     else carte.setView(await centreInitial(), 12);
   }
   dessiner(page, profil);
   await afficherListe(page, profil);
+  if (carres.actif) await activerCarres(page, true); else panneauCarres(page);
 
   page.querySelector('#profil-route').addEventListener('change', (e) => { ed.profil = e.target.value; recalculer(page, profil); });
   page.querySelector('#nom-trace').addEventListener('input', (e) => { ed.nom = e.target.value; });
@@ -265,6 +274,11 @@ export async function afficherTraces(page, toast, idAOuvrir = null) {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (!a) return;
     if (a === 'vent') { await prevoirVent(page, profil); return; }
+    if (a === 'carres') { await activerCarres(page, !carres.actif); return; }
+    if (a === 'domicile-placer') { carres.placer = true; panneauCarres(page); toastFn('Touche la carte à l\'endroit de chez toi.'); return; }
+    if (a === 'domicile-habituel') { await domicileHabituel(page); return; }
+    if (a === 'domicile-retirer') { await fixerDomicile(page, null); return; }
+    if (a === 'domicile-annuler') { carres.placer = false; panneauCarres(page); return; }
     if (a === 'nom') { await proposerNom(page, true); return; }
     if (a === 'annuler') { ed.points.pop(); recalculer(page, profil); }
     else if (a === 'boucle') {
@@ -862,4 +876,106 @@ async function afficherListe(page, profil) {
       await afficherListe(page, profil);
     }
   };
+}
+
+
+// ---- Carrés explorés (comme StatHunter) ---------------------------------------------------
+
+// Toucher la carte : « chez moi » à placer, ou point du tracé. Avec les carrés affichés et
+// « chez moi » connu, un premier point dans une tuile jamais vue part de chez moi.
+async function toucherCarte(page, profil, clic) {
+  if (carres.placer) { carres.placer = false; await fixerDomicile(page, { lat: Math.round(clic[0] * 1e5) / 1e5, lon: Math.round(clic[1] * 1e5) / 1e5 }); return; }
+  const suite = pointsApresToucher(ed.points, clic, carres.actif ? carres.domicile : null, carres.actif ? carres.visitees : null);
+  ed.points = suite.points;
+  if (suite.depuisDomicile) toastFn('Tuile jamais vue : l\'itinéraire part de chez toi.');
+  recalculer(page, profil);
+}
+
+async function activerCarres(page, actif) {
+  carres.actif = actif;
+  await ecrireReglage('carresActifs', actif).catch(() => {});
+  page.querySelector('#btn-carres')?.setAttribute('aria-pressed', String(actif));
+  if (actif) await calculerCarres(page);
+  else { carres.couche?.clearLayers(); carres.placer = false; }
+  panneauCarres(page);
+  dessinerCarres();
+}
+
+async function calculerCarres(page) {
+  if (carres.visitees && carres.version === versionBase()) return;
+  carres.enCalcul = true; panneauCarres(page);
+  await new Promise((r) => setTimeout(r, 0)); // laisse l'écran se dessiner avant le calcul
+  carres.visitees = tuilesVisitees(await toutesLesSorties());
+  carres.stats = statsCarres(carres.visitees);
+  carres.version = versionBase();
+  carres.enCalcul = false;
+}
+
+async function fixerDomicile(page, domicile) {
+  carres.domicile = domicile;
+  await ecrireReglage('domicile', domicile);
+  panneauCarres(page); dessinerCarres();
+}
+
+async function domicileHabituel(page) {
+  const d = departHabituel(await toutesLesSorties());
+  if (!d) { toastFn('Pas assez de sorties avec un parcours pour trouver ton départ habituel.'); return; }
+  await fixerDomicile(page, { lat: d.lat, lon: d.lon });
+  carres.habituel = d.nb;
+  panneauCarres(page);
+  carte?.setView([d.lat, d.lon], Math.max(carte.getZoom(), 12));
+  toastFn(`Chez toi : ton départ habituel (${d.nb} sortie${d.nb > 1 ? 's' : ''}).`);
+}
+
+function panneauCarres(page) {
+  const p = page.querySelector('#panneau-carres');
+  if (!p) return;
+  p.hidden = !carres.actif;
+  page.querySelector('#btn-carres')?.setAttribute('aria-pressed', String(carres.actif));
+  if (!carres.actif) { p.innerHTML = ''; return; }
+  if (carres.enCalcul || !carres.stats) { p.innerHTML = '<p class="carres-ligne">Calcul des carrés…</p>'; return; }
+  const s = carres.stats;
+  const d = carres.domicile;
+  p.innerHTML = `
+    <div class="carres-chiffres">
+      <span><b>${nombre(s.nb)}</b> tuiles</span>
+      <span>carré <b>${s.carre.cote}×${s.carre.cote}</b></span>
+      <span>cluster <b>${nombre(s.cluster)}</b></span>
+    </div>
+    ${d ? '' : '<p class="carres-ligne">Place chez toi : un premier point dans une tuile jamais vue partira de là.</p>'}
+    <div class="carres-boutons">
+      ${carres.placer ? '<button class="btn principal petit" type="button" data-a="domicile-annuler">Touche la carte… (annuler)</button>'
+        : `<button class="btn secondaire petit" type="button" data-a="domicile-placer">🏠 ${d ? 'Déplacer' : 'Placer chez moi'}</button>
+           <button class="btn secondaire petit" type="button" data-a="domicile-habituel" title="Là où partent le plus de tes sorties">Départ habituel</button>
+           ${d ? '<button class="btn secondaire petit" type="button" data-a="domicile-retirer" aria-label="Retirer chez moi">✕</button>' : ''}`}
+    </div>`;
+}
+
+// Tuiles vues dans la zone affichée (canvas : léger même avec des milliers de tuiles)
+function dessinerCarres() {
+  const L = globalThis.L;
+  if (!carte || !L) return;
+  if (!carres.couche) { carres.rendu = L.canvas({ padding: 0.3 }); carres.couche = L.layerGroup().addTo(carte); }
+  carres.couche.clearLayers();
+  if (!carres.actif || !carres.visitees) return;
+  const b = carte.getBounds();
+  const [x0, y0] = numeroTuile(b.getNorth(), b.getWest());
+  const [x1, y1] = numeroTuile(b.getSouth(), b.getEast());
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 40000) return; // dézoomé très loin : rien à dessiner de lisible
+  const couleur = getComputedStyle(document.documentElement).getPropertyValue('--cuivre').trim() || '#e9a178';
+  for (const cle of carres.visitees) {
+    const [x, y] = decoderTuile(cle);
+    if (x < x0 - 1 || x > x1 + 1 || y < y0 - 1 || y > y1 + 1) continue;
+    L.rectangle(boiteTuiles(x, y), { renderer: carres.rendu, interactive: false, stroke: false, fillColor: couleur, fillOpacity: 0.34 }).addTo(carres.couche);
+  }
+  const m = carres.stats?.carre;
+  if (m?.cote > 1) {
+    L.rectangle(boiteTuiles(m.x0, m.y0, m.cote, m.cote), { renderer: carres.rendu, interactive: false, color: '#c99a34', weight: 3, fill: false, dashArray: '8 6' }).addTo(carres.couche);
+  }
+  if (carres.domicile) {
+    L.marker([carres.domicile.lat, carres.domicile.lon], {
+      interactive: false, keyboard: false,
+      icon: L.divIcon({ className: 'repere-domicile', html: '<span>🏠</span>', iconSize: [30, 30] }),
+    }).addTo(carres.couche);
+  }
 }

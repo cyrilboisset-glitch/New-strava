@@ -1342,6 +1342,64 @@ async function texteToast(page) {
   await page.waitForSelector('#carte-trace.leaflet-container');
   await page.waitForFunction(() => !document.documentElement.dataset.transition);
   verif('onglet Tracés', (await page.textContent('#titre-page')) === 'Tracés' && (await page.textContent('#trace-etat')).includes('Touche la carte'));
+  // Carrés explorés (comme StatHunter) et départ de chez moi
+  {
+    verif('carrés : panneau caché au départ', await page.$eval('#panneau-carres', (e) => e.hidden));
+    await page.click('#btn-carres');
+    await page.waitForFunction(() => /cluster/.test(document.getElementById('panneau-carres').textContent), null, { timeout: 10000 });
+    const txtCarres = (await page.textContent('#panneau-carres')).replace(/\s+/g, ' ');
+    const nbTuiles = Number((txtCarres.match(/([\d\s]+)\s*tuiles/)?.[1] ?? '0').replace(/\s/g, ''));
+    verif('carrés : tuiles vues, carré max et cluster', nbTuiles > 0 && /carré \d+×\d+/.test(txtCarres) && /cluster \d+/.test(txtCarres), txtCarres);
+    verif('carrés : bouton enfoncé et tuiles dessinées sur la carte', (await page.getAttribute('#btn-carres', 'aria-pressed')) === 'true' && !!(await page.$('#carte-trace canvas')));
+    verif('carrés : chez moi pas encore placé', (await page.textContent('#panneau-carres')).includes('Place chez toi'));
+    await page.click('[data-a="domicile-habituel"]');
+    await page.waitForSelector('#carte-trace .repere-domicile');
+    verif('chez moi = départ habituel, repère 🏠', !(await page.textContent('#panneau-carres')).includes('Place chez toi') && (await page.textContent('#panneau-carres')).includes('Déplacer'));
+    const domicile1 = await page.evaluate(async () => (await import('./js/db.js')).lireReglage('domicile'));
+    verif('chez moi gardé dans les réglages', domicile1 && Math.abs(domicile1.lat) > 1 && Number.isFinite(domicile1.lon), JSON.stringify(domicile1));
+    // Loin de toutes les sorties (Toulouse) : un premier point part de chez moi
+    await ctx.grantPermissions(['geolocation']);
+    await ctx.setGeolocation({ latitude: 43.6, longitude: 1.44 });
+    await page.click('[data-a="position"]');
+    await page.waitForTimeout(700);
+    const rcx = await (await page.$('#carte-trace')).boundingBox();
+    await page.mouse.click(rcx.x + rcx.width / 2, rcx.y + rcx.height * 0.55);
+    await page.waitForSelector('#carte-trace .repere-trace');
+    const reperes = await page.$$('#carte-trace .repere-trace');
+    verif('carrés : tuile jamais vue -> départ chez moi + point touché', reperes.length === 2 && (await texteToast(page)).includes('jamais vue'), String(reperes.length));
+    await page.waitForFunction(() => /points/.test(document.getElementById('trace-etat').textContent) || document.getElementById('trace-etat').classList.contains('erreur'), null, { timeout: 10000 });
+    page.once('dialog', (d) => d.accept());
+    await page.click('[data-a="effacer"]');
+    // carrés éteints : le premier point reste seul
+    await page.click('#btn-carres');
+    await page.waitForFunction(() => document.getElementById('panneau-carres').hidden, null, { timeout: 5000 }).catch(() => {});
+    verif('carrés : éteints, panneau caché', await page.$eval('#panneau-carres', (e) => e.hidden));
+    await page.mouse.click(rcx.x + rcx.width / 2, rcx.y + rcx.height * 0.55);
+    await page.waitForSelector('#carte-trace .repere-trace');
+    verif('carrés éteints : un seul point, pas de départ chez moi', (await page.$$('#carte-trace .repere-trace')).length === 1);
+    page.once('dialog', (d) => d.accept());
+    await page.click('[data-a="effacer"]');
+    // placer chez moi à la main
+    await page.click('#btn-carres');
+    await page.waitForFunction(() => /cluster/.test(document.getElementById('panneau-carres').textContent), null, { timeout: 10000 });
+    await page.click('[data-a="domicile-placer"]');
+    await page.mouse.click(rcx.x + rcx.width * 0.5, rcx.y + rcx.height * 0.6);
+    await page.waitForTimeout(400);
+    const domicile2 = await page.evaluate(async () => (await import('./js/db.js')).lireReglage('domicile'));
+    verif('chez moi placé en touchant la carte (Toulouse)', domicile2 && Math.abs(domicile2.lat - 43.6) < 0.2 && Math.abs(domicile2.lon - 1.44) < 0.2 && (await page.$$('#carte-trace .repere-trace')).length === 0, JSON.stringify(domicile2));
+    // retour à l'état de départ pour la suite
+    await page.click('[data-a="domicile-retirer"]');
+    await page.waitForTimeout(200);
+    verif('chez moi retiré', (await page.evaluate(async () => (await import('./js/db.js')).lireReglage('domicile'))) === null);
+    await page.click('#btn-carres');
+    await page.waitForFunction(() => document.getElementById('panneau-carres').hidden, null, { timeout: 5000 });
+    // retour sur l'accueil puis Tracés : la carte retrouve sa vue d'origine pour la suite
+    await page.click('#onglet-sorties');
+    await page.waitForFunction(() => !document.documentElement.dataset.transition);
+    await page.click('#onglet-traces');
+    await page.waitForSelector('#carte-trace.leaflet-container');
+    await page.waitForFunction(() => !document.documentElement.dataset.transition);
+  }
   const zoneCarte = await page.$('#carte-trace');
   const rc = await zoneCarte.boundingBox();
   await page.mouse.click(rc.x + rc.width * 0.3, rc.y + rc.height * 0.7);
