@@ -1354,6 +1354,9 @@ async function texteToast(page) {
     verif('carrés : chez moi pas encore placé', (await page.textContent('#panneau-carres')).includes('Place chez toi'));
     await page.click('[data-a="domicile-habituel"]');
     await page.waitForSelector('#carte-trace .repere-domicile');
+    verif('départ habituel : point 1 placé tout seul', (await page.$$('#carte-trace .repere-trace')).length === 1 && (await page.textContent('#trace-etat')).includes('Départ placé'));
+    page.once('dialog', (d) => d.accept());
+    await page.click('[data-a="effacer"]');
     verif('chez moi = départ habituel, repère 🏠', !(await page.textContent('#panneau-carres')).includes('Place chez toi') && (await page.textContent('#panneau-carres')).includes('Déplacer'));
     const domicile1 = await page.evaluate(async () => (await import('./js/db.js')).lireReglage('domicile'));
     verif('chez moi gardé dans les réglages', domicile1 && Math.abs(domicile1.lat) > 1 && Number.isFinite(domicile1.lon), JSON.stringify(domicile1));

@@ -276,7 +276,7 @@ export async function afficherTraces(page, toast, idAOuvrir = null) {
     if (a === 'vent') { await prevoirVent(page, profil); return; }
     if (a === 'carres') { await activerCarres(page, !carres.actif); return; }
     if (a === 'domicile-placer') { carres.placer = true; panneauCarres(page); toastFn('Touche la carte à l\'endroit de chez toi.'); return; }
-    if (a === 'domicile-habituel') { await domicileHabituel(page); return; }
+    if (a === 'domicile-habituel') { await domicileHabituel(page, profil); return; }
     if (a === 'domicile-retirer') { await fixerDomicile(page, null); return; }
     if (a === 'domicile-annuler') { carres.placer = false; panneauCarres(page); return; }
     if (a === 'nom') { await proposerNom(page, true); return; }
@@ -917,14 +917,17 @@ async function fixerDomicile(page, domicile) {
   panneauCarres(page); dessinerCarres();
 }
 
-async function domicileHabituel(page) {
+async function domicileHabituel(page, profil) {
   const d = departHabituel(await toutesLesSorties());
   if (!d) { toastFn('Pas assez de sorties avec un parcours pour trouver ton départ habituel.'); return; }
   await fixerDomicile(page, { lat: d.lat, lon: d.lon });
-  carres.habituel = d.nb;
-  panneauCarres(page);
   carte?.setView([d.lat, d.lon], Math.max(carte.getZoom(), 12));
-  toastFn(`Chez toi : ton départ habituel (${d.nb} sortie${d.nb > 1 ? 's' : ''}).`);
+  // tracé vide : le départ habituel devient le point 1, il ne reste qu'à toucher la destination
+  if (!ed.points.length) {
+    ed.points = [[d.lat, d.lon]];
+    recalculer(page, profil);
+    toastFn('Point 1 placé sur ton départ habituel : touche où tu veux aller.');
+  } else toastFn('Chez toi : ton départ habituel. Le tracé en cours n\'a pas changé.');
 }
 
 function panneauCarres(page) {
