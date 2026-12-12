@@ -26,7 +26,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.19 · rapports estimés sans transmission électronique';
+export const VERSION_APPLI = '0.39.20 · comparatif annuel';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
