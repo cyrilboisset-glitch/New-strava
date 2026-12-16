@@ -12,6 +12,40 @@ const jourLocal = (d) => `${d.getFullYear()}-${deuxChiffres(d.getMonth() + 1)}-$
 const heureLocale = (d) => `${deuxChiffres(d.getHours())}:${deuxChiffres(d.getMinutes())}`;
 const nombreOuNul = (v) => { const n = Number(String(v).replace(',', '.')); return String(v).trim() !== '' && Number.isFinite(n) ? n : null; };
 
+// ---- Choix du type (aussi pour changer le type d'une sortie importée, dans le détail) ----
+
+/** Position du type de la sortie dans `types` (sinon « Autre activité » avec son nom) ; sans sortie : le vélo */
+export function indexDuType(types, sortie) {
+  const meme = (t) => t.sport === sortie.sport && (t.sousSport ?? 0) === (sortie.sousSport ?? 0);
+  let indexType = !sortie ? types.findIndex((t) => t.nom === 'Vélo')
+    : types.findIndex((t) => meme(t) && t.nom === sortie.nomSport);
+  // nom du fichier différent de celui de la liste (« Cyclisme »…) : même sport et sous-sport (pas une saisie « Autre »)
+  if (indexType < 0 && sortie && sortie.sport) indexType = types.findIndex(meme);
+  const autre = !!sortie && indexType < 0;
+  if (indexType < 0) indexType = 0;
+  return { indexType, autre };
+}
+
+/** Options du menu des types, groupées par famille dans l'ordre du menu Activité, + « Autre activité » */
+export function htmlOptionsType(types, indexType, autre) {
+  const ORDRE = ['Vélo', 'Vélo virtuel (home trainer)', 'Course à pied', 'Marche', 'Balade du chien', 'Randonnée', 'Natation', 'Musculation', 'Entraînement', 'Ski et neige', "Sports d'eau", 'Balle et raquette', 'Escalade', 'Patins et glisse'];
+  const groupes = new Map(ORDRE.map((n) => [n, []]));
+  types.forEach((t, i) => {
+    const f = familleSortie({ sport: t.sport, sousSport: t.sousSport, nomSport: t.nom }).nom;
+    if (!groupes.has(f)) groupes.set(f, []);
+    groupes.get(f).push([i, t.nom]);
+  });
+  return `${[...groupes].filter(([, l]) => l.length).map(([nom, l]) => `<optgroup label="${echapper(nom)}">${l.map(([i, n]) => `<option value="${i}"${!autre && i === indexType ? ' selected' : ''}>${echapper(n)}</option>`).join('')}</optgroup>`).join('')}
+        <option value="autre"${autre ? ' selected' : ''}>Autre activité (je donne le nom)</option>`;
+}
+
+/** Type choisi dans le menu : { sport, sousSport, nomSport } */
+export function typeDuChoix(types, valeur, nomAutre = '') {
+  if (valeur === 'autre') return { sport: 0, sousSport: 0, nomSport: String(nomAutre).trim().replace(/\s+/g, ' ').slice(0, 40) || 'Activité' };
+  const t = types[Number(valeur)];
+  return { sport: t.sport, sousSport: t.sousSport ?? 0, nomSport: t.nom };
+}
+
 /**
  * @param {{sortie?: object|null, toast: (t: string) => void, apres?: (r: {supprimee?: boolean, id?: string}) => void}} o
  *   sortie : une activité saisie à la main à modifier ; sans elle, on en ajoute une
@@ -23,18 +57,7 @@ export async function ouvrirSaisie({ sortie = null, toast, apres = () => {} }) {
   const velos = (await lireVelos()).filter((v) => !v.retire || v.id === sortie?.veloId);
   const d = new Date(sortie?.debut ?? Date.now());
   const duree = sortie?.dureeChronoS ?? 0;
-  // type de départ : celui de la sortie (ou le premier de la liste, le vélo)
-  let indexType = sortie ? types.findIndex((t) => t.sport === sortie.sport && t.sousSport === sortie.sousSport && t.nom === sortie.nomSport) : types.findIndex((t) => t.nom === 'Vélo');
-  const autre = sortie && indexType < 0;
-  if (indexType < 0) indexType = 0;
-  // familles dans l'ordre du menu Activité
-  const ORDRE = ['Vélo', 'Vélo virtuel (home trainer)', 'Course à pied', 'Marche', 'Randonnée', 'Natation', 'Musculation', 'Entraînement', 'Ski et neige', "Sports d'eau", 'Balle et raquette', 'Escalade', 'Patins et glisse'];
-  const groupes = new Map(ORDRE.map((n) => [n, []]));
-  types.forEach((t, i) => {
-    const f = familleSortie({ sport: t.sport, sousSport: t.sousSport, nomSport: t.nom }).nom;
-    if (!groupes.has(f)) groupes.set(f, []);
-    groupes.get(f).push([i, t.nom]);
-  });
+  const { indexType, autre } = indexDuType(types, sortie);
   const valeur = (v) => (v == null ? '' : v);
   dialogue.innerHTML = `
   <form class="saisie-form" method="dialog" novalidate>
@@ -42,8 +65,7 @@ export async function ouvrirSaisie({ sortie = null, toast, apres = () => {} }) {
     <p class="aide">Sans fichier : tu donnes toi-même les chiffres. Seuls le type, la date et la durée sont obligatoires.</p>
     <label class="champ-ligne"><span>Type d'activité</span>
       <select name="type">
-        ${[...groupes].filter(([, l]) => l.length).map(([nom, l]) => `<optgroup label="${echapper(nom)}">${l.map(([i, n]) => `<option value="${i}"${!autre && i === indexType ? ' selected' : ''}>${echapper(n)}</option>`).join('')}</optgroup>`).join('')}
-        <option value="autre"${autre ? ' selected' : ''}>Autre activité (je donne le nom)</option>
+        ${htmlOptionsType(types, indexType, autre)}
       </select></label>
     <label class="champ-ligne" data-autre${autre ? '' : ' hidden'}><span>Nom de l'activité</span><input name="nomAutre" type="text" maxlength="40" value="${echapper(autre ? sortie.nomSport : '')}" placeholder="Ex. : Escrime"></label>
     <label class="champ-ligne"><span>Titre (facultatif)</span><input name="nom" type="text" maxlength="80" value="${echapper(sortie?.nom ?? '')}" placeholder="Ex. : Sortie kayak sur le lac"></label>
@@ -75,11 +97,7 @@ export async function ouvrirSaisie({ sortie = null, toast, apres = () => {} }) {
     </div>
   </form>`;
   const f = dialogue.querySelector('form');
-  const typeChoisi = () => {
-    if (f.type.value === 'autre') return { sport: 0, sousSport: 0, nomSport: f.nomAutre.value.trim() || 'Activité' };
-    const t = types[Number(f.type.value)];
-    return { sport: t.sport, sousSport: t.sousSport, nomSport: t.nom };
-  };
+  const typeChoisi = () => typeDuChoix(types, f.type.value, f.nomAutre.value);
   // vélo : seulement pour les sorties à vélo ; mot sur le vélo virtuel
   const majType = () => {
     const t = typeChoisi();

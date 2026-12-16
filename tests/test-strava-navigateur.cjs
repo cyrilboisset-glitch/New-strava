@@ -971,6 +971,29 @@ async function texteToast(page) {
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('#page-detail .detail-nom')?.textContent === 'Footing');
   await texteToast(page); // lit puis cache le message « Nom enregistré. »
+  // Changer le type d'une sortie importée (puis revenir au type d'origine)
+  verif('type affiché avec « Changer le type »', (await page.textContent('#type-sortie .type-sortie-nom')) === 'Course à pied' && !!(await page.$('#changer-type')));
+  await page.click('#changer-type');
+  verif('changer le type : menu sur le type actuel', (await page.$eval('#type-sortie select[name="type"]', (e) => e.selectedOptions[0].textContent)) === 'Course à pied');
+  await page.selectOption('#type-sortie select[name="type"]', { label: 'Balade du chien' });
+  await page.click('#type-sortie button[type="submit"]');
+  await page.waitForFunction(() => document.querySelector('#type-sortie .type-sortie-nom')?.textContent === 'Balade du chien');
+  const typeChange = await page.evaluate(async () => (await (await import('./js/db.js')).lireSortie('strava-333')));
+  const toastType = await texteToast(page);
+  verif('type changé : message', toastType === 'Type changé : Balade du chien', toastType);
+  verif('type changé : origine affichée et gardée, sport et marque dans la base',
+    (await page.textContent('#type-sortie .type-sortie-origine')).includes('Course à pied')
+    && typeChange.sport === 11 && typeChange.nomSport === 'Balade du chien' && typeChange.typeChoisi === true && typeChange.typeOrigine?.nomSport === 'Course à pied',
+    JSON.stringify({ sport: typeChange.sport, nom: typeChange.nomSport, o: typeChange.typeOrigine, c: typeChange.typeChoisi }));
+  await page.screenshot({ path: path.join(CAPTURES, 'detail-type.png'), clip: { x: 0, y: 0, width: 390, height: 300 } });
+  await page.click('#changer-type');
+  verif('Annuler : rien ne change', await page.click('#type-sortie [data-a="annuler"]').then(() => page.textContent('#type-sortie .type-sortie-nom')) === 'Balade du chien');
+  await page.click('#changer-type');
+  await page.click('#type-sortie [data-a="origine"]');
+  await page.waitForFunction(() => document.querySelector('#type-sortie .type-sortie-nom')?.textContent === 'Course à pied');
+  const typeRetour = await page.evaluate(async () => (await (await import('./js/db.js')).lireSortie('strava-333')));
+  verif('retour au type d\'origine : plus de marque', typeRetour.sport === 1 && !typeRetour.typeOrigine && typeRetour.typeChoisi === false && !(await page.$('#type-sortie .type-sortie-origine')));
+  await texteToast(page);
   await page.screenshot({ path: path.join(CAPTURES, 'detail-renommer.png'), clip: { x: 0, y: 0, width: 390, height: 260 } });
   await page.click('#btn-retour');
   await page.waitForSelector('#accueil:not([hidden])');

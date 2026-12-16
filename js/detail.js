@@ -6,20 +6,22 @@ import {
   pointsDetail, parSeconde, meilleursEfforts, intervalleTypiqueS, tempsParZone, chargeSortie,
   ZONES_PUISSANCE, ZONES_FC, DUREES_EFFORTS_S, JOURS_ESTIMATION_FTP, estimerFtp,
 } from './analyse.js';
-import { lireProfil, enregistrerEfforts, lireVelos, wKg, resumerEstimation, estimationAJour } from './profil.js';
+import { lireProfil, enregistrerEfforts, lireVelos, wKg, resumerEstimation, estimationAJour, calculerEstimationsManquantes } from './profil.js';
+import { calculerVitessesManquantes } from './transmission-usage.js';
 import { estimationPossible } from './puissance-estimee.js';
 import { memeParcoursQue } from './parcours.js';
 import { toutesLesSorties } from './db.js';
 import { htmlChoixVelo } from './velos.js';
-import { familleSortie, estVirtuel, modeVirtuel, estWorkoutVirtuel } from './sortie.js';
+import { familleSortie, estVirtuel, modeVirtuel, estWorkoutVirtuel, champsChangementType, memeType } from './sortie.js';
+import { typesProposes } from './strava.js';
 import { htmlBlocCourse } from './course-ui.js';
 import { nombre, km, duree, chrono, echapper, majuscule, fmtJourLong, fmtHeure, fmtDate as fmtDateLongue, htmlRepli, suivreReplis } from './format.js';
 import { creerVue3d, construireTrace, GCOL } from './vue3d.js';
 import { retirerCarte } from './carte-statique.js';
 import { MODES, MODE_DEFAUT, valeursPoints, morceauxMode, modeDisponible, legende, htmlLegende } from './couleurs-trace.js';
 import { htmlBlocMuscles, installerMuscles, avecMuscles, nettoyer as nettoyerMuscles } from './mannequin.js';
-import { ouvrirSaisie } from './saisie-ui.js';
-import { afficherSegmentsSortie, fermerApercuSegment, recordsDesSorties, changerModeVirtuel } from './segments.js';
+import { ouvrirSaisie, indexDuType, htmlOptionsType, typeDuChoix } from './saisie-ui.js';
+import { afficherSegmentsSortie, fermerApercuSegment, recordsDesSorties, changerModeVirtuel, reanalyserSortie } from './segments.js';
 import { records, ftpApresSortie } from './stats.js';
 import { htmlCourbePuissance, RECORDS_AFFICHES } from './progres.js';
 import { gpxDepuisSortie, nomFichierGpx } from './routage.js';
@@ -669,6 +671,66 @@ function htmlModeVirtuel(s) {
   </div>`;
 }
 
+// ---- Type d'une sortie importée (vélo, marche, musculation…) ----
+
+function htmlTypeSortie(s) {
+  const o = s.typeOrigine;
+  return `<div class="type-sortie" id="type-sortie">
+    <span class="type-sortie-nom">${echapper(s.nomSport || 'Activité')}</span>
+    ${o ? `<span class="type-sortie-origine">(d'origine : ${echapper(o.nomSport || 'Activité')})</span>` : ''}
+    <button type="button" class="lien-type" id="changer-type">✎ Changer le type</button>
+  </div>`;
+}
+
+function installerTypeSortie(page, s, rafraichir, toast) {
+  const zone = page.querySelector('#type-sortie');
+  if (!zone) return;
+  const types = typesProposes();
+  const ouvrir = () => {
+    const { indexType, autre } = indexDuType(types, s);
+    zone.innerHTML = `<form class="changer-type" novalidate>
+      <label class="champ-ligne"><span>Type d'activité</span><select name="type">${htmlOptionsType(types, indexType, autre)}</select></label>
+      <label class="champ-ligne" data-autre${autre ? '' : ' hidden'}><span>Nom de l'activité</span><input name="nomAutre" type="text" maxlength="40" value="${echapper(autre ? s.nomSport ?? '' : '')}" placeholder="Ex. : Escrime"></label>
+      <p class="bloc-note">Les totaux, le tri, le vélo, la puissance estimée et les segments sont recalculés. Le fichier d'origine n'est pas modifié.</p>
+      <div class="saisie-actions">
+        <button class="btn principal petit" type="submit">Enregistrer</button>
+        <button class="btn secondaire petit" type="button" data-a="annuler">Annuler</button>
+        ${s.typeOrigine ? `<button class="btn secondaire petit" type="button" data-a="origine">Revenir à « ${echapper(s.typeOrigine.nomSport || 'Activité')} »</button>` : ''}
+      </div>
+    </form>`;
+    const f = zone.querySelector('form');
+    f.type.addEventListener('change', () => { f.querySelector('[data-autre]').hidden = f.type.value !== 'autre'; });
+    f.type.focus();
+    const enregistrer = async (type) => {
+      if (memeType(type, s)) { fermer(); return; }
+      try {
+        const defaut = (await lireVelos()).find((v) => v.parDefaut && !v.retire)?.id ?? null;
+        await completerSortie(s.id, (x) => champsChangementType(x, type, defaut));
+        await reanalyserSortie(s.id);
+        calculerEstimationsManquantes().then(() => calculerVitessesManquantes()).catch((e) => console.warn('Recalculs', e));
+        toast(`Type changé : ${type.nomSport}`);
+        await rafraichir();
+      } catch (e) { console.error(e); toast('Changement non enregistré.'); }
+    };
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (f.type.value === 'autre' && !f.nomAutre.value.trim()) { f.nomAutre.focus(); toast('Donne un nom à l\'activité.'); return; }
+      enregistrer(typeDuChoix(types, f.type.value, f.nomAutre.value));
+    });
+    f.addEventListener('click', (e) => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      if (a === 'annuler') fermer();
+      else if (a === 'origine') enregistrer(s.typeOrigine);
+    });
+    f.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); fermer(); } });
+  };
+  const fermer = () => {
+    zone.outerHTML = htmlTypeSortie(s);
+    installerTypeSortie(page, s, rafraichir, toast);
+  };
+  zone.querySelector('#changer-type').addEventListener('click', ouvrir);
+}
+
 export async function afficherDetail(page, id, toast = () => {}) {
   fermerDetail();
   const s = await lireSortie(id);
@@ -778,6 +840,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
     </div>
     ${familleSortie(s).cle === 'sport-2' || s.veloId ? htmlChoixVelo(velos, s) : ''}
     ${estVirtuel(s) ? htmlModeVirtuel(s) : ''}
+    ${s.source !== 'manuel' ? htmlTypeSortie(s) : ''}
     ${s.source === 'manuel' ? '<div class="saisie-actions"><button class="btn secondaire petit" type="button" id="modifier-saisie">✎ Modifier cette activité</button></div>' : ''}
     <div class="partage-sortie">${htmlBoutonImage()}${htmlBoutonMontage()}</div>
   </section>
@@ -911,6 +974,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
     installerMuscles(blocMuscles.querySelector('.muscles-contenu'), s, toast);
   }
   // Vélo virtuel : workout (temps seulement) ou parcours réel (segments comptés, avec ★)
+  installerTypeSortie(page, s, () => afficherDetail(page, id, toast), toast);
   page.querySelector('#modifier-saisie')?.addEventListener('click', () => ouvrirSaisie({
     sortie: s, toast,
     apres: (r) => { if (r.supprimee) document.getElementById('btn-retour')?.click(); else afficherDetail(page, id, toast); },

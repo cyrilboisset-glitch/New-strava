@@ -38,7 +38,7 @@ async function doublon(bilan, idExistant, infos) {
     if (infos.type && s.typeStrava !== infos.type) {
       champs.typeStrava = infos.type;
       const typeFitVague = s.format !== 'fit' || s.sport === 0 || (s.sport === 10 && !s.sousSport);
-      if (s.source === 'strava' && typeFitVague) Object.assign(champs, typeStrava(infos.type));
+      if (s.source === 'strava' && typeFitVague && !s.typeChoisi) Object.assign(champs, typeStrava(infos.type)); // type choisi à la main : gardé
     }
     return champs;
   });
