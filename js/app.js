@@ -1,5 +1,6 @@
 // Interface : carte de synchronisation + liste des sorties par mois, et
 // navigation vers le détail d'une sortie (#sortie=…) et les réglages (#reglages).
+import { modeApk, partagesRecus, surPartageRecu } from './apk.js'; // en premier : définit showDirectoryPicker, etc. dans l'APK
 import { toutesLesSorties, lireReglage, ecrireReglage, viderPartages, versionBase, protegerStockage } from './db.js';
 import { familleSortie, estWorkoutVirtuel, distanceCompteeM, denivelePosCompteM } from './sortie.js';
 import { chargeSortie } from './analyse.js';
@@ -9,8 +10,9 @@ import { htmlCarteStatique } from './carte-statique.js';
 import { afficherDetail, fermerDetail } from './detail.js';
 import { ouvrirSaisie } from './saisie-ui.js';
 import { sauvegarderDansDossier, planifierSauvegardeAuto } from './sauvegarde-auto.js';
-import { majBandeauProtection, retrouverEtRestaurer } from './sauvegarde-auto-ui.js';
+import { majBandeauProtection, retrouverEtRestaurer, proposerRestaurationMemorisee } from './sauvegarde-auto-ui.js';
 import { htmlBandeauRecap, ouvrirRecap, proposerRecap } from './recap-ui.js';
+import { ouvrirMontage } from './montage-ui.js';
 import { afficherReglages } from './reglages.js';
 import { afficherProgres, htmlFiltres } from './progres.js';
 import { afficherSegment, mettreAJourPassages, suivreRecherche, recordsDesSorties } from './segments.js';
@@ -26,7 +28,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.19 · rapports estimés sans transmission électronique';
+export const VERSION_APPLI = '0.39.25 · Balade du chien';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
@@ -783,7 +785,8 @@ async function demarrer() {
   $('version').textContent = `v${VERSION_APPLI}`;
   try { filtre = (await lireReglage('filtre')) ?? 'tout'; } catch { /* filtre par défaut */ }
   // pas de service worker pour le fichier unique ouvert depuis le téléphone (file://, content://)
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) miseAJourAuto();
+  // ni dans l'APK : l'appli est dans l'APK, une nouvelle version = un nouvel APK
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !modeApk) miseAJourAuto();
   await afficherListe();
   if (!location.hash) cascade(el.liste);
 
@@ -794,10 +797,21 @@ async function demarrer() {
     await importerDepuis(recus.map((p) => ({ nom: p.nom, lire: async () => p.octets })));
   }
 
+  // APK : fichiers reçus par le menu Partager / « Ouvrir avec » d'Android
+  if (modeApk) {
+    const traiter = async () => {
+      const recus = await partagesRecus();
+      if (recus.length) await importerDepuis(recus);
+    };
+    surPartageRecu(() => traiter().catch((e) => console.warn('Partage reçu', e)));
+    await traiter();
+  }
+
   if (location.hash) await router();
 
   if (dossierPossible) dossier = await dossierMemorise();
   await afficherEtatDossier();
+  proposerRestaurationMemorisee(toast).catch(() => {}); // APK : aucune donnée mais une sauvegarde connue -> proposer de la remettre
   protegerStockage(); // sans attendre : Chrome répond seul, sans fenêtre
   majProtection();
   setTimeout(() => sauvegarderDansDossier().then(majProtection).catch(() => {}), 8000); // une sauvegarde par jour, si l'autorisation est encore là
@@ -809,6 +823,8 @@ async function demarrer() {
 
 // Récapitulatif de l'année : bandeau de l'accueil (janvier, février) et bloc de Progrès
 document.addEventListener('click', (e) => {
+  const mont = e.target.closest('[data-montage]');
+  if (mont) { ouvrirMontage({ type: mont.dataset.montage, toast }).catch((err) => { console.error(err); toast('Vidéo impossible.'); }); return; }
   const b = e.target.closest('[data-recap]');
   if (b) ouvrirRecap(Number(b.dataset.recap), { toast }).catch((err) => { console.error(err); toast('Récapitulatif impossible.'); });
 });

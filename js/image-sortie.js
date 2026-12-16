@@ -145,16 +145,16 @@ export function placerPhoto(info, pts, debutMs) {
 
 // ---- Dessin (navigateur) ------------------------------------------------------------
 
-const C = {
+export const C = {
   fond: '#0f0e0d', panneau: '#1c1a17', texte: '#f4efe6', gris: '#b9b1a3', accent: '#f0cf73', cuivre: '#e9a178',
   trace: '#ff6a13', depart: '#2e9e4f', or: '#f2c230', photo: '#1e88e5',
 };
-const CHIFFRES = "'Barlow Condensed', 'Arial Narrow', sans-serif";
-const MARQUE = "'Space Grotesk', 'Barlow Condensed', sans-serif";
+export const CHIFFRES = "'Barlow Condensed', 'Arial Narrow', sans-serif";
+export const MARQUE = "'Space Grotesk', 'Barlow Condensed', sans-serif";
 
 // Icône de l'appli (même fichier que l'icône installée) ; sans elle, un petit logo dessiné
 let logoImg = null;
-function chargerLogo() {
+export function chargerLogo() {
   return new Promise((ok) => {
     const img = new Image();
     const fin = setTimeout(() => ok(null), 3000);
@@ -163,9 +163,9 @@ function chargerLogo() {
     img.src = 'icons/icone-192.png';
   });
 }
-const TEXTE = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+export const TEXTE = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 
-function chargerTuile(url, delaiMs = 6000) {
+export function chargerTuile(url, delaiMs = 6000) {
   return new Promise((ok) => {
     const img = new Image();
     img.crossOrigin = 'anonymous'; // tuiles OSM servies avec CORS : l'image reste exportable
@@ -176,19 +176,19 @@ function chargerTuile(url, delaiMs = 6000) {
   });
 }
 
-function couvrir(ctx, img, x, y, w, h) {
+export function couvrir(ctx, img, x, y, w, h) {
   const iw = img.width; const ih = img.height;
   const e = Math.max(w / iw, h / ih);
   const sw = w / e; const sh = h / e;
   ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h);
 }
 
-function arrondi(ctx, x, y, w, h, r) {
+export function arrondi(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
 }
 
-function tronquer(ctx, texte, largeur) {
+export function tronquer(ctx, texte, largeur) {
   if (ctx.measureText(texte).width <= largeur) return texte;
   let t = texte;
   while (t.length > 1 && ctx.measureText(`${t}…`).width > largeur) t = t.slice(0, -1);
@@ -196,7 +196,7 @@ function tronquer(ctx, texte, largeur) {
 }
 
 // Texte sur au plus `max` lignes (coupé aux espaces)
-function lignes(ctx, texte, largeur, max) {
+export function lignes(ctx, texte, largeur, max) {
   const mots = texte.split(/\s+/);
   const res = [];
   let ligne = '';

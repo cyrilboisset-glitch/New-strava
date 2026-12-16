@@ -25,6 +25,7 @@ import { htmlCourbePuissance, RECORDS_AFFICHES } from './progres.js';
 import { gpxDepuisSortie, nomFichierGpx } from './routage.js';
 import { telecharger } from './sauvegarde.js';
 import { htmlBoutonImage, htmlBlocImage, installerImageSortie } from './partage-sortie.js';
+import { htmlBoutonMontage, installerMontageSortie } from './montage-ui.js';
 import { htmlBlocPhotos, installerPhotos, fermerVisionneuse } from './photos-ui.js';
 import { libererPhotos, urlPhoto } from './photos.js';
 import { changementsDeLaSortie, configTransmission, appliquerRapports, resumeTransmission } from './transmission.js';
@@ -778,7 +779,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
     ${familleSortie(s).cle === 'sport-2' || s.veloId ? htmlChoixVelo(velos, s) : ''}
     ${estVirtuel(s) ? htmlModeVirtuel(s) : ''}
     ${s.source === 'manuel' ? '<div class="saisie-actions"><button class="btn secondaire petit" type="button" id="modifier-saisie">✎ Modifier cette activité</button></div>' : ''}
-    <div class="partage-sortie">${htmlBoutonImage()}</div>
+    <div class="partage-sortie">${htmlBoutonImage()}${htmlBoutonMontage()}</div>
   </section>
   ${htmlBlocImage()}
   ${avecGps ? `
@@ -902,6 +903,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   }
   // Image à partager sur les réseaux (format, photos de la sortie, carte, chiffres, nom de l'appli)
   installerImageSortie(page, { s, pts, nbRecords, estimee, toast });
+  installerMontageSortie(page, { s, pts, toast });
   // Mannequin : muscles travaillés (musculation, entraînement…)
   const blocMuscles = page.querySelector('#bloc-muscles');
   if (blocMuscles) {

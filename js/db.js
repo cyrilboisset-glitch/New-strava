@@ -141,7 +141,9 @@ export async function effacerFichier(id) {
 }
 
 export async function lireReglage(cle) {
-  return requete((await magasin('reglages')).get(cle));
+  const valeur = await requete((await magasin('reglages')).get(cle));
+  // APK : une poignée de dossier relue d'IndexedDB a perdu ses méthodes, apk.js la remet en état
+  return globalThis.goatoutRevivre ? globalThis.goatoutRevivre(valeur) : valeur;
 }
 
 export async function ecrireReglage(cle, valeur) {

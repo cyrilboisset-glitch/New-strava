@@ -803,6 +803,39 @@ async function texteToast(page) {
     verif('toucher la courbe : date, FTP et sortie lues', /190 W.*meilleur 20 min 200 W/.test(await page.textContent('#ftp-position')), await page.textContent('#ftp-position'));
   }
   await (await page.$('#bloc-ftp-histo')).screenshot({ path: 'tests/captures/ftp-historique.png' });
+  // Bilans : mesure FTP en barres, puis « Courbes par année » avec années à cocher (Distance, Temps, Dénivelé, FTP)
+  verif('ancien bloc « Comparatif annuel » supprimé', !(await page.$('#bloc-annuel')));
+  verif('bilans : choix Barres / Courbes par année', (await page.$$('#bloc-bilans [data-segments="vue"] button')).length === 2);
+  verif('bilans : mesure FTP proposée', !!(await page.$('#bloc-bilans [data-segments="metrique"] button[data-valeur="ftp"]')));
+  await page.click('[data-segments="type"] button[data-valeur="annee"]');
+  await page.click('[data-segments="metrique"] button[data-valeur="ftp"]');
+  const barresFtp = (await page.textContent('#bloc-bilans')).replace(/\s+/g, ' ');
+  verif('FTP en barres : moyenne de la période affichée', /FTP estimée \(moyenne de la période\) : 19\d W/.test(barresFtp) || barresFtp.includes('FTP estimée (moyenne de la période)'), barresFtp.slice(-300));
+  await page.click('[data-segments="vue"] button[data-valeur="courbes"]');
+  verif('courbes par année : sélecteur de période caché', !(await page.$('#bloc-bilans [data-segments="type"]')));
+  const nbActives = async () => (await page.$$('#bloc-bilans .an-puce[aria-pressed="true"]')).length;
+  const nbCourbes = async () => (await page.$$('#an-graph .an-ligne')).length;
+  for (const mesure of ['distance', 'temps', 'denivele']) {
+    await page.click(`#bloc-bilans [data-segments="metrique"] button[data-valeur="${mesure}"]`);
+    verif(`courbes par année (${mesure}) : une courbe par année cochée`, (await nbCourbes()) === (await nbActives()) && (await nbActives()) >= 1);
+  }
+  await page.click('#bloc-bilans [data-annee="toutes"]');
+  const toutesPuces = (await page.$$('#bloc-bilans .an-puce')).length;
+  verif('« Toutes » coche toutes les années', (await nbActives()) === toutesPuces && (await nbCourbes()) === toutesPuces);
+  await page.click('#bloc-bilans .an-puce >> nth=0');
+  verif('décocher une année retire sa courbe', (await nbActives()) === toutesPuces - 1 && (await nbCourbes()) === toutesPuces - 1);
+  await page.click('#bloc-bilans [data-annee="toutes"]');
+  await page.click('#bloc-bilans [data-segments="metrique"] button[data-valeur="distance"]');
+  await page.locator('#an-graph').click({ position: { x: 200, y: 60 } });
+  verif('toucher la courbe : une valeur par année', /km/.test(await page.textContent('#an-position')), await page.textContent('#an-position'));
+  await page.click('#bloc-bilans [data-segments="metrique"] button[data-valeur="ftp"]');
+  const ftpAnnees = (await page.textContent('#bloc-bilans')).replace(/\s+/g, ' ');
+  verif('courbes FTP : tableau par année (moyenne, début → fin, évolution)', (await page.$$('#bloc-bilans table.an-table')).length === 1 && ftpAnnees.includes('Évolution'), ftpAnnees.slice(-300));
+  verif('courbes par année : pas de défilement horizontal', !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)));
+  await (await page.$('#bloc-bilans')).screenshot({ path: 'tests/captures/bilans-courbes-ftp.png' });
+  await page.click('#bloc-bilans [data-segments="metrique"] button[data-valeur="distance"]');
+  await page.click('[data-segments="vue"] button[data-valeur="barres"]');
+  await page.click('[data-segments="type"] button[data-valeur="semaine"]');
   for (const m of ['5 s 250 W2,6 W/kg · 20 avr. 2025', '20 min 200 W2,0 W/kg · 10 mai 2025', '1 h 200 W2,0 W/kg · 10 mai 2025']) verif(`record « ${m} »`, recordsTxt.includes(m), recordsTxt);
   verif('courbe de puissance', !!(await page.$('.ligne-record')));
   await page.click('[data-segments="type"] button[data-valeur="semaine"]');
@@ -1309,6 +1342,67 @@ async function texteToast(page) {
   await page.waitForSelector('#carte-trace.leaflet-container');
   await page.waitForFunction(() => !document.documentElement.dataset.transition);
   verif('onglet Tracés', (await page.textContent('#titre-page')) === 'Tracés' && (await page.textContent('#trace-etat')).includes('Touche la carte'));
+  // Carrés explorés (comme StatHunter) et départ de chez moi
+  {
+    verif('carrés : panneau caché au départ', await page.$eval('#panneau-carres', (e) => e.hidden));
+    await page.click('#btn-carres');
+    await page.waitForFunction(() => /cluster/.test(document.getElementById('panneau-carres').textContent), null, { timeout: 10000 });
+    const txtCarres = (await page.textContent('#panneau-carres')).replace(/\s+/g, ' ');
+    const nbTuiles = Number((txtCarres.match(/([\d\s]+)\s*tuiles/)?.[1] ?? '0').replace(/\s/g, ''));
+    verif('carrés : tuiles vues, carré max et cluster', nbTuiles > 0 && /carré \d+×\d+/.test(txtCarres) && /cluster \d+/.test(txtCarres), txtCarres);
+    verif('carrés : bouton enfoncé et tuiles dessinées sur la carte', (await page.getAttribute('#btn-carres', 'aria-pressed')) === 'true' && !!(await page.$('#carte-trace canvas')));
+    verif('carrés : chez moi pas encore placé', (await page.textContent('#panneau-carres')).includes('Place chez toi'));
+    await page.click('[data-a="domicile-habituel"]');
+    await page.waitForSelector('#carte-trace .repere-domicile');
+    verif('départ habituel : point 1 placé tout seul', (await page.$$('#carte-trace .repere-trace')).length === 1 && (await page.textContent('#trace-etat')).includes('Départ placé'));
+    page.once('dialog', (d) => d.accept());
+    await page.click('[data-a="effacer"]');
+    verif('chez moi = départ habituel, repère 🏠', !(await page.textContent('#panneau-carres')).includes('Place chez toi') && (await page.textContent('#panneau-carres')).includes('Déplacer'));
+    const domicile1 = await page.evaluate(async () => (await import('./js/db.js')).lireReglage('domicile'));
+    verif('chez moi gardé dans les réglages', domicile1 && Math.abs(domicile1.lat) > 1 && Number.isFinite(domicile1.lon), JSON.stringify(domicile1));
+    // Loin de toutes les sorties (Toulouse) : un premier point part de chez moi
+    await ctx.grantPermissions(['geolocation']);
+    await ctx.setGeolocation({ latitude: 43.6, longitude: 1.44 });
+    await page.click('[data-a="position"]');
+    await page.waitForTimeout(700);
+    const rcx = await (await page.$('#carte-trace')).boundingBox();
+    await page.mouse.click(rcx.x + rcx.width / 2, rcx.y + rcx.height * 0.55);
+    await page.waitForSelector('#carte-trace .repere-trace');
+    const reperes = await page.$$('#carte-trace .repere-trace');
+    verif('carrés : tuile jamais vue -> départ chez moi + point touché', reperes.length === 2 && (await texteToast(page)).includes('jamais vue'), String(reperes.length));
+    await page.waitForFunction(() => /points/.test(document.getElementById('trace-etat').textContent) || document.getElementById('trace-etat').classList.contains('erreur'), null, { timeout: 10000 });
+    page.once('dialog', (d) => d.accept());
+    await page.click('[data-a="effacer"]');
+    // carrés éteints : le premier point reste seul
+    await page.click('#btn-carres');
+    await page.waitForFunction(() => document.getElementById('panneau-carres').hidden, null, { timeout: 5000 }).catch(() => {});
+    verif('carrés : éteints, panneau caché', await page.$eval('#panneau-carres', (e) => e.hidden));
+    await page.mouse.click(rcx.x + rcx.width / 2, rcx.y + rcx.height * 0.55);
+    await page.waitForSelector('#carte-trace .repere-trace');
+    verif('carrés éteints : un seul point, pas de départ chez moi', (await page.$$('#carte-trace .repere-trace')).length === 1);
+    page.once('dialog', (d) => d.accept());
+    await page.click('[data-a="effacer"]');
+    // placer chez moi à la main
+    await page.click('#btn-carres');
+    await page.waitForFunction(() => /cluster/.test(document.getElementById('panneau-carres').textContent), null, { timeout: 10000 });
+    await page.click('[data-a="domicile-placer"]');
+    await page.mouse.click(rcx.x + rcx.width * 0.5, rcx.y + rcx.height * 0.6);
+    await page.waitForTimeout(400);
+    const domicile2 = await page.evaluate(async () => (await import('./js/db.js')).lireReglage('domicile'));
+    verif('chez moi placé en touchant la carte (Toulouse)', domicile2 && Math.abs(domicile2.lat - 43.6) < 0.2 && Math.abs(domicile2.lon - 1.44) < 0.2 && (await page.$$('#carte-trace .repere-trace')).length === 0, JSON.stringify(domicile2));
+    // retour à l'état de départ pour la suite
+    await page.click('[data-a="domicile-retirer"]');
+    await page.waitForTimeout(200);
+    verif('chez moi retiré', (await page.evaluate(async () => (await import('./js/db.js')).lireReglage('domicile'))) === null);
+    await page.click('#btn-carres');
+    await page.waitForFunction(() => document.getElementById('panneau-carres').hidden, null, { timeout: 5000 });
+    // retour sur l'accueil puis Tracés : la carte retrouve sa vue d'origine pour la suite
+    await page.click('#onglet-sorties');
+    await page.waitForFunction(() => !document.documentElement.dataset.transition);
+    await page.click('#onglet-traces');
+    await page.waitForSelector('#carte-trace.leaflet-container');
+    await page.waitForFunction(() => !document.documentElement.dataset.transition);
+  }
   const zoneCarte = await page.$('#carte-trace');
   const rc = await zoneCarte.boundingBox();
   await page.mouse.click(rc.x + rc.width * 0.3, rc.y + rc.height * 0.7);
@@ -1794,6 +1888,57 @@ async function texteToast(page) {
   await page.click('#btn-image-sortie');
   await page.waitForSelector('#bloc-image .photo-vignette img');
   verif('image à partager : la photo de la sortie est proposée d\'office', (await page.$$('#bloc-image .photo-vignette')).length === 1);
+  // ---- Réalisateur de vidéos : une sortie (avec photo), montage manuel, fabrication du .mp4 ----
+  await page.click('#btn-montage-sortie');
+  await page.waitForSelector('dialog.montage[open]');
+  await page.waitForFunction(() => /\d+ scènes? · /.test(document.getElementById('montage-etat').textContent), null, { timeout: 30000 });
+  const etatMontage = await page.textContent('#montage-etat');
+  verif('vidéo : fenêtre ouverte sur « Une sortie », scènes et durée annoncées', /\d+ scènes? · \d+:\d\d · \d+ × \d+/.test(etatMontage)
+    && (await page.getAttribute('dialog.montage [data-segments="type"] [data-valeur="sortie"]', 'aria-pressed')) === 'true', etatMontage);
+  const pixelsAllumes = () => page.evaluate(() => {
+    const c = document.getElementById('montage-apercu'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let n = 0; for (let i = 0; i < d.length; i += 4 * 97) if (d[i] > 60 || d[i + 1] > 60 || d[i + 2] > 60) n++;
+    return n;
+  });
+  verif('vidéo : l\'aperçu (titre) est dessiné', (await pixelsAllumes()) > 20);
+  // la lecture avance (carte du parcours, une scène plus loin)
+  await page.fill('#montage-curseur', '300');
+  await page.dispatchEvent('#montage-curseur', 'input');
+  verif('vidéo : le curseur change l\'image et le temps', !/^0:00 \//.test(await page.textContent('#montage-temps')) && (await pixelsAllumes()) > 20, await page.textContent('#montage-temps'));
+  await page.screenshot({ path: path.join(CAPTURES, 'montage-dialogue.png') });
+  await page.click('dialog.montage [data-segments="mode"] [data-valeur="manuel"]');
+  await page.waitForSelector('dialog.montage .montage-scene');
+  const nomsScenes = await page.$$eval('dialog.montage .montage-scene-tete label', (l) => l.map((x) => x.textContent.trim()));
+  verif('vidéo manuelle : titre, carte, chiffres, photo, fin', ['Titre', 'Carte du parcours', 'Chiffres', 'Photo', 'Fin'].every((n) => nomsScenes.includes(n)), nomsScenes.join(' | '));
+  // on garde le titre et la fin, chacun 2 s, format carré
+  for (const nom of ['Carte du parcours', 'Chiffres', 'Photo']) {
+    await page.evaluate((n) => [...document.querySelectorAll('dialog.montage .montage-scene')].find((li) => li.querySelector('label').textContent.trim() === n).querySelector('[data-s="actif"]').click(), nom);
+    await page.waitForTimeout(150);
+  }
+  await page.waitForTimeout(400);
+  await page.click('dialog.montage [data-segments="format"] [data-valeur="carre"]');
+  await page.waitForFunction(() => /720 × 720/.test(document.getElementById('montage-etat').textContent), null, { timeout: 30000 });
+  for (let k = 0; k < 20; k++) {
+    // la liste est redessinée à chaque clic : on reprend le premier bouton « − » encore actif
+    const fait = await page.evaluate(() => { const b = document.querySelector('dialog.montage .montage-scene:not(.inactive) [data-s="moins"]:not([disabled])'); b?.click(); return !!b; });
+    if (!fait) break;
+  }
+  await page.waitForTimeout(300);
+  verif('vidéo manuelle : 2 scènes de 2 s = 0:04', /^2 scènes · 0:04 · 720 × 720/.test(await page.textContent('#montage-etat')) || /0:04/.test(await page.textContent('#montage-temps')), `${await page.textContent('#montage-etat')} | ${await page.textContent('#montage-temps')}`);
+  await page.click('#montage-creer');
+  await page.waitForSelector('dialog.montage .montage-video', { timeout: 120000 });
+  const video = await page.evaluate(async () => {
+    const v = document.querySelector('dialog.montage .montage-video');
+    const b = new Uint8Array(await (await fetch(v.src)).arrayBuffer());
+    const tout = new TextDecoder('latin1').decode(b);
+    return { taille: b.length, ftyp: tout.slice(4, 8), moov: tout.includes('moov'), avc: tout.includes('avc1') || tout.includes('vp09') };
+  });
+  verif('vidéo : fichier MP4 valide (ftyp, moov, codec) et non vide', video.ftyp === 'ftyp' && video.moov && video.avc && video.taille > 3000, JSON.stringify(video));
+  verif('vidéo : boutons Partager et Enregistrer', !!(await page.$('dialog.montage [data-m="partager"]')) && !!(await page.$('dialog.montage [data-m="enregistrer"]')));
+  await page.screenshot({ path: path.join(CAPTURES, 'montage-resultat.png') });
+  await page.click('dialog.montage [data-m="fermer"]');
+  await page.waitForFunction(() => !document.querySelector('dialog.montage'));
+  verif('vidéo : fenêtre fermée', true);
   await page.click('#btn-retour');
   await page.waitForSelector('#accueil:not([hidden])');
   await page.evaluate((id) => document.querySelector(`a.sortie[data-id="${CSS.escape(id)}"]`)?.scrollIntoView(), idPhoto);
@@ -1818,6 +1963,22 @@ async function texteToast(page) {
   // ---- Récapitulatif de l'année (Progrès, et proposé d'office le 1er janvier) ----
   await page.goto(URL_APPLI + '#progres');
   await page.waitForSelector('#bloc-recap [data-recap]');
+  verif('Progrès : bloc vidéos (semaine, mois, année)', (await page.$$('#bloc-montage [data-montage]')).length === 3);
+  await page.click('#bloc-montage [data-montage="mois"]');
+  await page.waitForSelector('dialog.montage[open]');
+  await page.waitForFunction(() => /\d+ scènes? · /.test(document.getElementById('montage-etat').textContent), null, { timeout: 30000 });
+  verif('Progrès : « Mon mois » ouvre le montage d\'un mois (titre, carte, chiffres, jours…)', (await page.getAttribute('dialog.montage [data-segments="type"] [data-valeur="mois"]', 'aria-pressed')) === 'true'
+    && (await page.$$eval('#montage-laquelle option', (o) => o.length)) >= 1 && /\d+ scènes/.test(await page.textContent('#montage-etat')), await page.textContent('#montage-etat'));
+  await page.click('dialog.montage [data-segments="duree"] [data-valeur="15"]');
+  await page.waitForTimeout(800);
+  const duree15 = await page.textContent('#montage-temps');
+  await page.click('dialog.montage [data-segments="duree"] [data-valeur="60"]');
+  await page.waitForTimeout(800);
+  const duree60 = await page.textContent('#montage-temps');
+  const sec = (x) => { const m = x.match(/\/ (\d+):(\d\d)/); return Number(m[1]) * 60 + Number(m[2]); };
+  verif('Progrès : durée visée 15 s plus courte que 60 s', sec(duree15) < sec(duree60) && sec(duree15) <= 20, `${duree15} / ${duree60}`);
+  await page.click('dialog.montage [data-m="fermer"]');
+  await page.waitForFunction(() => !document.querySelector('dialog.montage'));
   const anneeRecap = await page.getAttribute('#bloc-recap [data-recap]:last-child', 'data-recap');
   await page.click(`#bloc-recap [data-recap="${anneeRecap}"]`);
   await page.waitForSelector('.recap .recap-ecran.ecran-intro');

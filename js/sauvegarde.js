@@ -1,5 +1,6 @@
 // Sauvegarde complète dans un zip (sorties, fichiers d'origine, réglages),
 // et restauration de ce zip (par « Importer un fichier »).
+import { modeApk, enregistrerNatif } from './apk.js';
 import { toutesLesSorties, lireFichier, sortieExiste, enregistrerSortie, lireReglage, ecrireReglage, ecrireFichier } from './db.js';
 
 export const NOM_INDEX = 'sauvegarde-mes-sorties.json';
@@ -35,6 +36,7 @@ export async function creerSauvegarde(progression = () => {}) {
       ftpAuto: await lireReglage('ftpAuto') ?? null,
       ftpHausses: await lireReglage('ftpHausses') ?? null,
       pression: await lireReglage('pression') ?? null,
+      domicile: await lireReglage('domicile') ?? null,
     },
     sorties: [],
     tracesCompletes: [],
@@ -74,6 +76,10 @@ export async function creerSauvegarde(progression = () => {}) {
 
 /** Propose le fichier : enregistrement dans Téléchargements. */
 export function telecharger(blob, nomFichier) {
+  if (modeApk) { // l'APK n'a pas de téléchargement de navigateur : enregistrement dans Téléchargements
+    enregistrerNatif(blob, nomFichier).catch((e) => alert(`Enregistrement impossible : ${e.message}`));
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -95,7 +101,7 @@ export async function restaurerSauvegarde(zip, bilan, connues, progression = () 
   for (const t of index.tracesCompletes ?? []) {
     if (t?.id && (await lireReglage(`trace:${t.id}`)) == null) await ecrireReglage(`trace:${t.id}`, t);
   }
-  for (const cle of ['ftpW', 'fcMaxBpm', 'poidsKg', 'velos', 'segments', 'passages', 'puissanceParcoursW', 'traces', 'objectifs', 'segmentsCompteur', 'ftpAuto', 'ftpHausses', 'pression']) {
+  for (const cle of ['ftpW', 'fcMaxBpm', 'poidsKg', 'velos', 'segments', 'passages', 'puissanceParcoursW', 'traces', 'objectifs', 'segmentsCompteur', 'ftpAuto', 'ftpHausses', 'pression', 'domicile']) {
     if (index.reglages?.[cle] && (await lireReglage(cle)) == null) await ecrireReglage(cle, index.reglages[cle]);
   }
   let i = 0;

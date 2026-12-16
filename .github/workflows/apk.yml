@@ -1,0 +1,74 @@
+# Compile l'APK de GOATout (usage personnel) : la WebView Android + les fichiers de l'appli.
+# Chaque push sur main ou sur une branche claude/** construit l'APK, le garde comme « artifact »
+# et le publie dans une Release (téléchargeable depuis le téléphone, sans compte) :
+#   - branche main       -> release « apk-derniere »
+#   - branche claude/**  -> release « apk-essai » (pré-version)
+name: APK Android
+
+on:
+  push:
+    branches: [main, 'claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Copier l'appli web dans l'APK
+        run: |
+          mkdir -p android/app/src/main/assets/www
+          cp -r index.html css js fonts icons vendor manifest.webmanifest android/app/src/main/assets/www/
+          VERSION=$(sed -n "s/^export const VERSION_APPLI = '\([0-9.]*\).*/\1/p" js/app.js)
+          echo "VERSION_APPLI=$VERSION" >> "$GITHUB_ENV"
+          echo "Version de l'appli : $VERSION"
+
+      - name: Compiler
+        run: |
+          set -o pipefail
+          cd android
+          gradle --no-daemon --stacktrace assembleRelease \
+            -PversionCode=${{ github.run_number }} -PversionName="$VERSION_APPLI" 2>&1 | tee ../gradle.log
+
+      - name: Erreurs de compilation (lisibles dans les annotations)
+        if: failure()
+        run: |
+          grep -E "error:|FAILED|What went wrong|Could not|not found|Execution failed" -A3 gradle.log | head -60 | while IFS= read -r l; do echo "::error::${l}"; done || true
+
+      - name: Nommer l'APK
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "GOATout-${VERSION_APPLI}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk GOATout.apk
+          ls -la *.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GOATout-apk
+          path: GOATout.apk
+
+      - name: Publier dans une Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            TAG=apk-derniere; TITRE="GOATout APK — dernière version"; PRE=""
+          else
+            TAG=apk-essai; TITRE="GOATout APK — essai (${GITHUB_REF_NAME})"; PRE="--prerelease"
+          fi
+          gh release delete "$TAG" --cleanup-tag --yes || true
+          gh release create "$TAG" GOATout.apk --title "$TITRE" $PRE \
+            --notes "Version ${VERSION_APPLI} (build n° ${{ github.run_number }}, $(date -u +%F)). À installer sur Android : ouvrir le fichier GOATout.apk, autoriser « sources inconnues » si le téléphone le demande." \
+            --target "$GITHUB_SHA"

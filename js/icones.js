@@ -14,13 +14,14 @@ const TRAITS = {
   balle: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16M6.3 6.3c3 3 3 8.4 0 11.4M17.7 6.3c-3 3-3 8.4 0 11.4"/>',
   escalade: '<rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="9" cy="8" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="10" cy="16" r="1.2"/>',
   glisse: '<path d="M4 8h9l3 5h4v3H4z"/><circle cx="7" cy="19" r="1"/><circle cx="17" cy="19" r="1"/>',
+  chien: '<path d="M5.5 10H15l1.5-3.5h2.3l2 1.8-.6 1.4h-2.4l-1.2 3.3H6.6c-.6 0-1.1-.5-1.1-1.1zM5.5 10.6L3 7.5M7 13l-1 5.5M8.6 13l.6 5.5M14.6 13l-.6 5.5M16.4 13l.8 5.5M17.4 6.5l-.6 2.2"/>',
   entrainement: '<path d="M3 12h4l2-5 4 10 2-5h6"/>',
   autre: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
   tout: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
 };
 
 // Famille d'activité (clé de familleSortie, ou « tout ») -> icône
-const PAR_FAMILLE = { 'sport-2': 'velo', 'velo-virtuel': 'velovirtuel', 'sport-1': 'course', 'sport-11': 'marche', 'sport-17': 'randonnee', 'sport-5': 'natation', 'sport-10': 'entrainement', musculation: 'musculation', neige: 'neige', eau: 'eau', balle: 'balle', escalade: 'escalade', glisse: 'glisse', tout: 'tout' };
+const PAR_FAMILLE = { 'sport-2': 'velo', 'velo-virtuel': 'velovirtuel', 'sport-1': 'course', 'sport-11': 'marche', 'sport-17': 'randonnee', 'sport-5': 'natation', 'sport-10': 'entrainement', musculation: 'musculation', neige: 'neige', eau: 'eau', balle: 'balle', escalade: 'escalade', glisse: 'glisse', chien: 'chien', tout: 'tout' };
 export function iconeFamille(cle, taille = 22) {
   return `<svg class="icone-sport" viewBox="0 0 24 24" width="${taille}" height="${taille}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${TRAITS[PAR_FAMILLE[cle] ?? 'autre']}</svg>`;
 }

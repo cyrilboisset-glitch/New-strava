@@ -1,7 +1,7 @@
 // Écrans de la sauvegarde automatique : bloc du Profil, bandeau de rappel sur l'accueil,
 // bouton « Retrouver ma sauvegarde » de l'écran vide.
 import {
-  etatSauvegardeAuto, choisirDossierSauvegarde, sauvegarderDansDossier, retrouverSauvegarde, rappelNecessaire, GARDER,
+  etatSauvegardeAuto, choisirDossierSauvegarde, sauvegarderDansDossier, retrouverSauvegarde, sauvegardeMemorisee, rappelNecessaire, GARDER,
 } from './sauvegarde-auto.js';
 import { toutesLesSorties } from './db.js';
 import { echapper, nombre } from './format.js';
@@ -36,6 +36,21 @@ export async function retrouverEtRestaurer(toast) {
   } catch (e) {
     if (e.name !== 'AbortError') toast(`Dossier non accessible : ${e.message}`);
   }
+}
+
+/**
+ * APK : au démarrage, si l'appli est vide mais qu'un dossier de sauvegarde est connu (gardé côté Android),
+ * propose de remettre la sauvegarde la plus récente. (Dans le navigateur, le dossier est perdu avec les données.)
+ */
+export async function proposerRestaurationMemorisee(toast) {
+  if (!globalThis.GoatoutNatif) return;
+  if ((await toutesLesSorties()).length) return;
+  const trouve = await sauvegardeMemorisee();
+  if (!trouve) return;
+  const ok = confirm(`L'appli est vide, mais une sauvegarde a été trouvée dans le dossier « ${trouve.dossier} » :\n${trouve.nom}\n\nLa restaurer maintenant ?`);
+  if (!ok) return;
+  toast(`Restauration de ${trouve.nom}…`);
+  envoyerAImport(trouve.fichier);
 }
 
 /** Bloc du Profil */

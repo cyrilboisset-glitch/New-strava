@@ -8,6 +8,7 @@
 //
 // Limite d'Android : l'autorisation d'écrire dans le dossier doit être redonnée de temps en temps
 // (un toucher). Sans elle, l'appli ne peut rien écrire : elle le dit alors clairement.
+import { dossierMemoriseNatif } from './apk.js';
 import { lireReglage, ecrireReglage, versionBase } from './db.js';
 import { creerSauvegarde } from './sauvegarde.js';
 
@@ -45,7 +46,10 @@ let enCours = null;
 
 export async function lireDossierSauvegarde() {
   if (enMemoire) return enMemoire;
-  try { return (await lireReglage(CLE_DOSSIER)) ?? null; } catch { return null; }
+  let dossier = null;
+  try { dossier = (await lireReglage(CLE_DOSSIER)) ?? null; } catch { /* réglage illisible */ }
+  // APK : le dossier est aussi gardé côté Android, il survit à une perte des données de la page
+  return dossier ?? dossierMemoriseNatif('goatout-sauvegardes');
 }
 
 export async function choisirDossierSauvegarde() {
@@ -137,11 +141,24 @@ export function planifierSauvegardeAuto(apres = () => {}, delaiMs = 60000) {
  * Choisit un dossier et en sort la sauvegarde la plus récente (pour tout remettre après une perte).
  * @returns {Promise<{nom: string, fichier: File} | null>}
  */
-export async function retrouverSauvegarde() {
-  const dossier = await globalThis.showDirectoryPicker({ id: 'goatout-sauvegardes', mode: 'read', startIn: 'documents' });
+async function sauvegardeDuDossier(dossier) {
   const noms = [];
   for await (const [nom, entree] of dossier.entries()) if (entree.kind === 'file') noms.push(nom);
   const nom = plusRecente(noms);
   if (!nom) return null;
-  return { nom, fichier: await (await dossier.getFileHandle(nom)).getFile() };
+  return { nom, fichier: await (await dossier.getFileHandle(nom)).getFile(), dossier: dossier.name };
+}
+
+/** Une sauvegarde dans le dossier déjà connu (APK), sans rien demander ; null s'il n'y en a pas. */
+export async function sauvegardeMemorisee() {
+  const dossier = await lireDossierSauvegarde();
+  if (!dossier) return null;
+  try { return await sauvegardeDuDossier(dossier); } catch { return null; }
+}
+
+export async function retrouverSauvegarde() {
+  const connue = dossierMemoriseNatif('goatout-sauvegardes') ? await sauvegardeMemorisee() : null;
+  if (connue) return connue; // APK : le dossier est déjà connu
+  const dossier = await globalThis.showDirectoryPicker({ id: 'goatout-sauvegardes', mode: 'read', startIn: 'documents' });
+  return sauvegardeDuDossier(dossier);
 }

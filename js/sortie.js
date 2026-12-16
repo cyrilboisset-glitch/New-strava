@@ -58,6 +58,8 @@ export const denivelePosCompteM = (s) => (estWorkoutVirtuel(s) ? 0 : s.deniveleP
 export function familleSortie(s) {
   if (estVirtuel(s)) return { cle: 'velo-virtuel', nom: 'Vélo virtuel (home trainer)' };
   if (s.sport === 10 && s.sousSport === SOUS_SPORT_MUSCULATION) return { cle: 'musculation', nom: 'Musculation' };
+  // Balade du chien : une marche (sport FIT 11) reconnue par son nom, rangée à part
+  if (s.sport === 11 && /chien/i.test(s.nomSport ?? '')) return { cle: 'chien', nom: 'Balade du chien' };
   if (FAMILLES[s.sport]) {
     const cle = s.sport === 4 ? 10 : s.sport === 21 ? 2 : s.sport;
     return { cle: `sport-${cle}`, nom: FAMILLES[s.sport] };
