@@ -13,15 +13,18 @@ const nomSur = (id) => String(id).replace(/[^\w.-]+/g, '_');
 /**
  * Crée le zip de sauvegarde.
  * @param {(texte: string) => void} progression
+ * @param {{annee?: number|null}} options  annee : seulement les sorties de cette année (les réglages sont toujours mis)
  * @returns {Promise<{blob: Blob, nomFichier: string, nbSorties: number}>}
  */
-export async function creerSauvegarde(progression = () => {}) {
+export async function creerSauvegarde(progression = () => {}, { annee = null } = {}) {
   const zip = new globalThis.JSZip();
-  const sorties = await toutesLesSorties();
+  // une année seulement (sauvegarde automatique, un fichier par année) : sorties commencées cette année-là
+  const sorties = (await toutesLesSorties()).filter((s) => annee == null || new Date(s.debut).getFullYear() === annee);
   const index = {
     format: FORMAT,
     version: VERSION_SAUVEGARDE,
     creeLe: new Date().toISOString(),
+    ...(annee != null ? { annee } : {}),
     reglages: {
       ftpW: await lireReglage('ftpW') ?? null,
       fcMaxBpm: await lireReglage('fcMaxBpm') ?? null,
@@ -47,7 +50,7 @@ export async function creerSauvegarde(progression = () => {}) {
   }
   let i = 0;
   for (const s of sorties) {
-    progression(`Sauvegarde : ${++i} / ${sorties.length}`);
+    progression(`Sauvegarde${annee != null ? ` ${annee}` : ''} : ${++i} / ${sorties.length}`);
     const f = await lireFichier(s.id);
     let fichier = null;
     if (f?.octets) {

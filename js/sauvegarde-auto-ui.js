@@ -1,7 +1,7 @@
 // Écrans de la sauvegarde automatique : bloc du Profil, bandeau de rappel sur l'accueil,
 // bouton « Retrouver ma sauvegarde » de l'écran vide.
 import {
-  etatSauvegardeAuto, choisirDossierSauvegarde, sauvegarderDansDossier, retrouverSauvegarde, sauvegardeMemorisee, rappelNecessaire, GARDER,
+  etatSauvegardeAuto, choisirDossierSauvegarde, sauvegarderDansDossier, retrouverSauvegarde, sauvegardeMemorisee, rappelNecessaire,
 } from './sauvegarde-auto.js';
 import { toutesLesSorties } from './db.js';
 import { echapper, nombre } from './format.js';
@@ -11,18 +11,24 @@ const phraseDate = (ms) => (ms ? fmt.format(ms) : null);
 
 /** Résultat d'une sauvegarde -> phrase pour l'écran */
 export function phraseResultat(r) {
-  if (r.ok) return `Sauvegarde faite : ${r.nomFichier} (${r.nbSorties} sortie${r.nbSorties > 1 ? 's' : ''}, ${nombre(r.taille / 1e6, 1)} Mo).`;
+  if (r.ok) {
+    const f = r.fichiers ?? [];
+    const sorties = (n) => `${n} sortie${n > 1 ? 's' : ''}`;
+    if (f.length === 1) return `Sauvegarde faite : ${f[0].nom} (${sorties(f[0].nbSorties)}, ${nombre(f[0].taille / 1e6, 1)} Mo).`;
+    const annees = f.map((x) => x.annee).sort((a, b) => a - b);
+    return `Sauvegarde faite : ${f.length} fichiers, un par année (${annees[0]} à ${annees.at(-1)}), ${sorties(r.nbSorties)}, ${nombre(r.taille / 1e6, 1)} Mo.`;
+  }
   if (r.raison === 'dossier') return 'Choisis d\'abord le dossier de sauvegarde.';
   if (r.raison === 'autorisation') return 'Android n\'a pas donné l\'accès au dossier : réessaie et accepte la demande.';
   if (r.raison === 'recente') return 'Une sauvegarde récente existe déjà.';
   return `Sauvegarde impossible : ${r.erreur ?? 'erreur inconnue'}.`;
 }
 
-/** Remet le zip trouvé dans le dossier par le même chemin que « Importer un fichier » */
-function envoyerAImport(fichier) {
+/** Remet les zips trouvés dans le dossier par le même chemin que « Importer un fichier » */
+function envoyerAImport(fichiers) {
   const champ = document.getElementById('champ-fichier');
   const dt = new DataTransfer();
-  dt.items.add(fichier);
+  for (const f of fichiers) dt.items.add(f);
   champ.files = dt.files;
   champ.dispatchEvent(new Event('change'));
 }
@@ -32,7 +38,7 @@ export async function retrouverEtRestaurer(toast) {
     const trouve = await retrouverSauvegarde();
     if (!trouve) { toast('Aucune sauvegarde GOATout dans ce dossier (goatout-sauvegarde-….zip).'); return; }
     toast(`Restauration de ${trouve.nom}…`);
-    envoyerAImport(trouve.fichier);
+    envoyerAImport(trouve.fichiers);
   } catch (e) {
     if (e.name !== 'AbortError') toast(`Dossier non accessible : ${e.message}`);
   }
@@ -40,17 +46,17 @@ export async function retrouverEtRestaurer(toast) {
 
 /**
  * APK : au démarrage, si l'appli est vide mais qu'un dossier de sauvegarde est connu (gardé côté Android),
- * propose de remettre la sauvegarde la plus récente. (Dans le navigateur, le dossier est perdu avec les données.)
+ * propose de remettre la sauvegarde (tous les fichiers par année). (Dans le navigateur, le dossier est perdu avec les données.)
  */
 export async function proposerRestaurationMemorisee(toast) {
   if (!globalThis.GoatoutNatif) return;
   if ((await toutesLesSorties()).length) return;
   const trouve = await sauvegardeMemorisee();
   if (!trouve) return;
-  const ok = confirm(`L'appli est vide, mais une sauvegarde a été trouvée dans le dossier « ${trouve.dossier} » :\n${trouve.nom}\n\nLa restaurer maintenant ?`);
+  const ok = confirm(`L'appli est vide, mais une sauvegarde a été trouvée dans le dossier « ${trouve.dossier} » :\n${trouve.noms.join('\n')}\n\nLa restaurer maintenant ?`);
   if (!ok) return;
   toast(`Restauration de ${trouve.nom}…`);
-  envoyerAImport(trouve.fichier);
+  envoyerAImport(trouve.fichiers);
 }
 
 /** Bloc du Profil */
@@ -76,7 +82,7 @@ export async function afficherSauvegardeAuto(bloc, toast) {
         <button class="btn secondaire" type="button" data-a="retrouver">Retrouver ma sauvegarde</button>
       </div>
       <p class="progression" data-etat hidden></p>
-      <p class="aide">À l'ouverture de l'appli (une fois par jour) et après un import, un zip complet est copié dans ce dossier ; les ${GARDER} dernières sont gardées.
+      <p class="aide">À l'ouverture de l'appli (une fois par jour) et après un import, tes données sont copiées dans ce dossier, <b>un fichier par année</b> (goatout-sauvegarde-2026.zip…). Seul le fichier de l'année en cours est réécrit ; une année passée ne l'est que si tu y as changé une sortie (nom, type, photos…).
         Choisis un dossier du téléphone hors du navigateur, par exemple <b>Documents/GOATout</b> : il survit même si les données du navigateur sont effacées.
         Idéal : un dossier que ton téléphone copie vers Google Drive ou ton PC. Android demande parfois de te réautoriser : un toucher sur « Sauvegarder maintenant » suffit.</p>`;
   };

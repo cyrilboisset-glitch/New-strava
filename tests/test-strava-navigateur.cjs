@@ -1750,7 +1750,7 @@ async function texteToast(page) {
     return c[1].textContent.includes('Nom changé') && c[0].dataset.marque === 'm0' && c[2].dataset.marque === 'm2' && !c[1].dataset.marque;
   }));
 
-  // Sauvegarde automatique dans un dossier (faux dossier en mémoire) : écriture vérifiée, 3 gardées, retrouver
+  // Sauvegarde automatique dans un dossier (faux dossier en mémoire) : un zip par année, seule l'année en cours réécrite, retrouver
   await page.evaluate(() => {
     class FauxFichier {
       constructor(nom) { this.kind = 'file'; this.name = nom; this.blob = new File([], nom); }
@@ -1780,25 +1780,56 @@ async function texteToast(page) {
   const resultat = await page.evaluate(async () => {
     const d = window.__fauxDossier;
     const noms = [...d.fichiers.keys()].sort();
-    const recent = noms.filter((n) => /^goatout-sauvegarde-\d{4}-\d{2}-\d{2}\.zip$/.test(n)).at(-1);
-    const octets = new Uint8Array(await d.fichiers.get(recent).blob.arrayBuffer());
-    return { noms, taille: octets.length, zip: String.fromCharCode(octets[0], octets[1]) };
+    const sorties = await (await import('./js/db.js')).toutesLesSorties();
+    const annees = [...new Set([...sorties.map((s) => new Date(s.debut).getFullYear()), new Date().getFullYear()])].sort();
+    const contenu = {};
+    for (const a of annees) {
+      const f = d.fichiers.get(`goatout-sauvegarde-${a}.zip`);
+      if (!f) continue;
+      const zip = await window.JSZip.loadAsync(await f.blob.arrayBuffer());
+      const index = JSON.parse(await zip.file('sauvegarde-mes-sorties.json').async('string'));
+      contenu[a] = { n: index.sorties.length, bonneAnnee: index.sorties.every((x) => new Date(x.resume.debut).getFullYear() === a), reglages: !!index.reglages?.velos || !!index.reglages?.ftpW, attendu: sorties.filter((s) => new Date(s.debut).getFullYear() === a).length };
+    }
+    return { noms, annees, contenu };
   });
-  const aujourdhui = new Date().toISOString().slice(0, 10);
-  verif('sauvegarde écrite dans le dossier : zip daté du jour, non vide', resultat.noms.includes(`goatout-sauvegarde-${aujourdhui}.zip`) && resultat.taille > 100 && resultat.zip === 'PK', JSON.stringify(resultat));
-  verif('rotation : 3 sauvegardes gardées, la plus ancienne effacée, un autre fichier jamais touché',
-    resultat.noms.join(',') === ['autre-fichier.txt', 'goatout-sauvegarde-2026-01-02.zip', 'goatout-sauvegarde-2026-01-03.zip', `goatout-sauvegarde-${aujourdhui}.zip`].join(','), resultat.noms.join(','));
+  const anneesAttendues = resultat.annees.map((a) => `goatout-sauvegarde-${a}.zip`);
+  verif('première sauvegarde : un zip par année (plusieurs années), plus de sauvegardes datées, un autre fichier jamais touché',
+    resultat.annees.length >= 2 && resultat.noms.join(',') === ['autre-fichier.txt', ...anneesAttendues].join(','), resultat.noms.join(','));
+  verif('chaque zip ne contient que les sorties de son année, toutes, avec les réglages',
+    Object.keys(resultat.contenu).length === resultat.annees.length && Object.values(resultat.contenu).every((c) => c.bonneAnnee && c.n === c.attendu && c.reglages), JSON.stringify(resultat.contenu));
+  // Sauvegardes suivantes : seule l'année en cours est réécrite ; une année passée seulement si une sortie y change
+  const avantSuivante = await page.evaluate(() => { const d = window.__fauxDossier; window.__blobs = new Map([...d.fichiers].map(([n, f]) => [n, f.blob])); document.getElementById('toast').textContent = ''; return true; });
+  await page.click('#bloc-sauvegarde-auto [data-a="maintenant"]');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.startsWith('Sauvegarde faite'), null, { timeout: 60000 });
+  const reecrits = async () => page.evaluate(() => [...window.__fauxDossier.fichiers].filter(([n, f]) => window.__blobs.get(n) !== f.blob).map(([n]) => n).sort());
+  const anneeCourante = new Date().getFullYear();
+  const r1 = await reecrits();
+  verif('sauvegarde suivante : seul le fichier de l\'année en cours est réécrit', avantSuivante && r1.join(',') === `goatout-sauvegarde-${anneeCourante}.zip`, r1.join(','));
+  verif('message : le fichier de l\'année', (await page.textContent('#toast')).includes(`goatout-sauvegarde-${anneeCourante}.zip`), await page.textContent('#toast'));
+  const anneePassee = await page.evaluate(async (enCours) => {
+    const db = await import('./js/db.js');
+    const s = (await db.toutesLesSorties()).find((x) => new Date(x.debut).getFullYear() < enCours);
+    await db.completerSortie(s.id, () => ({ nom: `${s.nom ?? 'Sortie'} (renommée)` }));
+    const d = window.__fauxDossier; window.__blobs = new Map([...d.fichiers].map(([n, f]) => [n, f.blob]));
+    return new Date(s.debut).getFullYear();
+  }, anneeCourante);
+  await page.evaluate(() => { document.getElementById('toast').textContent = ''; });
+  await page.click('#bloc-sauvegarde-auto [data-a="maintenant"]');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.startsWith('Sauvegarde faite'), null, { timeout: 60000 });
+  const r2 = await reecrits();
+  verif('sortie d\'une année passée renommée : cette année-là est réécrite aussi, pas les autres',
+    r2.join(',') === [`goatout-sauvegarde-${anneePassee}.zip`, `goatout-sauvegarde-${anneeCourante}.zip`].sort().join(','), r2.join(','));
   verif('Profil : dernière sauvegarde affichée', (await page.textContent('#bloc-sauvegarde-auto')).includes('Dernière sauvegarde :'));
   await page.locator('#bloc-sauvegarde-auto').screenshot({ path: path.join(CAPTURES, 'sauvegarde-auto.png') });
   await page.evaluate(() => { location.hash = ''; });
   await page.waitForSelector('#accueil:not([hidden])');
   verif('bandeau : disparu une fois les données sauvegardées', await page.isHidden('#bandeau-protection'));
-  // Retrouver : le zip le plus récent du dossier repart par l'import (tout y est déjà : rien de nouveau)
+  // Retrouver : tous les zips par année repartent par l'import (tout y est déjà : rien de nouveau)
   await page.evaluate(() => { location.hash = '#profil'; });
   await page.waitForSelector('#bloc-sauvegarde-auto [data-a="retrouver"]');
   await page.click('#bloc-sauvegarde-auto [data-a="retrouver"]');
   await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Aucune nouvelle sortie'), null, { timeout: 60000 });
-  verif('retrouver ma sauvegarde : le zip du dossier est restauré (sorties déjà connues sautées)', (await page.textContent('#toast')).includes('Aucune nouvelle sortie'), await page.textContent('#toast'));
+  verif('retrouver ma sauvegarde : les zips par année sont restaurés (sorties déjà connues sautées)', (await page.textContent('#toast')).includes('Aucune nouvelle sortie'), await page.textContent('#toast'));
   await page.evaluate(() => { location.hash = ''; });
   await page.waitForSelector('#accueil:not([hidden])');
 
