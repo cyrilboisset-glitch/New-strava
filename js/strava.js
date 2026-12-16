@@ -79,6 +79,7 @@ const TYPES = [
   [/^ride$|^v[ée]lo$|sortie [àa] v[ée]lo/i, 2, 0, 'Vélo'],
   [/trail/i, 1, 3, 'Trail'],
   [/run|course/i, 1, 0, 'Course à pied'],
+  [/dog ?walk|chien/i, 11, 0, 'Balade du chien'],
   [/walk|marche/i, 11, 0, 'Marche'],
   [/hike|randonn/i, 17, 0, 'Randonnée'],
   [/wheelchair|fauteuil/i, 65, 0, 'Fauteuil roulant'],

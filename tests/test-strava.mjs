@@ -29,6 +29,10 @@ egal('Gravel Ride', typeStrava('Gravel Ride').nomSport, 'Gravel');
 egal('Course à pied (fr)', typeStrava('Course à pied').sport, 1);
 egal('Weight Training = musculation', typeStrava('Weight Training'), { sport: 10, sousSport: 20, nomSport: 'Musculation' });
 egal('Musculation (fr)', typeStrava('Musculation').nomSport, 'Musculation');
+egal('Balade du chien', typeStrava('Balade du chien'), { sport: 11, sousSport: 0, nomSport: 'Balade du chien' });
+egal('Walk reste une marche', typeStrava('Walk').nomSport, 'Marche');
+egal('famille Balade du chien', familleSortie({ sport: 11, sousSport: 0, nomSport: 'Balade du chien' }), { cle: 'chien', nom: 'Balade du chien' });
+egal('une marche ordinaire reste dans Marche', familleSortie({ sport: 11, sousSport: 0, nomSport: 'Marche' }).cle, 'sport-11');
 egal('Workout = entraînement', typeStrava('Workout'), { sport: 10, sousSport: 0, nomSport: 'Entraînement' });
 egal('type inconnu gardé tel quel', typeStrava('Curling').nomSport, 'Curling');
 // Tous les types Strava (anglais et français) : [texte, sport FIT, nom affiché, famille]

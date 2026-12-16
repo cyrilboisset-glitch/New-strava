@@ -28,7 +28,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.24 · Vidéo d’une ancienne sortie corrigée';
+export const VERSION_APPLI = '0.39.25 · Balade du chien';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
