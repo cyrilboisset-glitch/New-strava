@@ -74,6 +74,31 @@ export function familleSortie(s) {
 // Identifiant stable : numéro de série du compteur + heure de création du
 // fichier. Le même fichier trouvé deux fois (deux zips successifs) garde
 // le même identifiant : pas de doublon.
+/**
+ * Champs à écrire pour changer le type d'une sortie importée. Le type d'origine (celui du fichier ou de
+ * l'archive) est gardé dans `typeOrigine` pour pouvoir y revenir ; `typeChoisi` empêche un nouvel import de
+ * l'écraser. Ce qui dépend du type est effacé pour être recalculé en arrière-plan : puissance estimée,
+ * vitesses, segments (sortie revue de zéro). Le vélo est retiré si ce n'est plus du vélo ; il est mis
+ * (vélo par défaut) si la sortie devient du vélo dehors et n'en a pas.
+ * @param {{sport: number, sousSport?: number, nomSport: string}} type
+ */
+export function champsChangementType(s, type, veloParDefautId = null) {
+  const origine = s.typeOrigine ?? { sport: s.sport, sousSport: s.sousSport ?? 0, nomSport: s.nomSport };
+  const nouveau = { sport: type.sport, sousSport: type.sousSport ?? 0, nomSport: type.nomSport };
+  const retour = nouveau.sport === origine.sport && nouveau.sousSport === (origine.sousSport ?? 0) && nouveau.nomSport === origine.nomSport;
+  const champs = {
+    ...nouveau, typeOrigine: retour ? null : origine, typeChoisi: !retour,
+    puissanceEstimee: null, vitesses: null, segmentsVus: -1, segmentsAuto: null,
+  };
+  const fam = familleSortie(nouveau).cle;
+  if (fam !== 'sport-2' && fam !== 'velo-virtuel') champs.veloId = null;
+  else if (!s.veloId && veloParDefautId && fam === 'sport-2') champs.veloId = veloParDefautId;
+  return champs;
+}
+
+/** Même type (sport, sous-sport, nom) ? */
+export const memeType = (a, b) => a.sport === b.sport && (a.sousSport ?? 0) === (b.sousSport ?? 0) && a.nomSport === b.nomSport;
+
 export function identifiantSortie(fit) {
   const f = fit.fileId ?? {};
   const t = f.creation?.getTime() ?? fit.session?.debut?.getTime() ?? fit.records[0]?.horodatage?.getTime();

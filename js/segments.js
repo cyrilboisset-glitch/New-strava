@@ -33,6 +33,29 @@ export async function purgerPassagesSorties(ids) {
   else await ecrirePassages((await lirePassages()).filter((p) => !ensemble.has(p.sortieId)));
 }
 
+/**
+ * Type de la sortie changé : ses passages et les segments automatiques nés d'elle (sans autre passage) sont
+ * retirés, puis la sortie est revue de zéro (montées et sprints seulement si c'est du vélo dehors).
+ */
+export async function reanalyserSortie(id) {
+  const nettoyer = (passages, segments) => {
+    const restants = passages.filter((p) => p.sortieId !== id);
+    const orphelins = new Set(segments.filter((g) => g.auto && g.sortieOrigine === id && !restants.some((p) => p.segmentId === g.id)).map((g) => g.id));
+    return [restants, segments.filter((g) => !orphelins.has(g.id))];
+  };
+  if (analyse) {
+    [analyse.passages, analyse.segments] = nettoyer(analyse.passages, analyse.segments);
+    analyse.ids = new Set(analyse.passages.map((p) => p.id));
+    await ecrirePassages(analyse.passages);
+    await ecrireSegments(analyse.segments);
+  } else {
+    const [passages, segments] = nettoyer(await lirePassages(), await lireSegments());
+    await ecrirePassages(passages);
+    await ecrireSegments(segments);
+  }
+  mettreAJourPassages().catch((e) => console.warn('Segments', e));
+}
+
 /** Choix « Workout » / « Parcours réel » d'une sortie virtuelle ; le parcours est (re)cherché sur les segments */
 export async function changerModeVirtuel(s, mode) {
   if (mode === 'parcours') {

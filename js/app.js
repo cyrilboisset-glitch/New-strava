@@ -28,7 +28,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.25 · Balade du chien';
+export const VERSION_APPLI = '0.39.26 · Type d’une sortie';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));

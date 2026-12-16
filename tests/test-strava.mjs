@@ -3,7 +3,7 @@
 // Lancer depuis la racine du dépôt : node tests/test-strava.mjs
 import { lireCsv, dateStrava, lireActivitesCsv, typeStrava, resumerSansTrace } from '../js/strava.js';
 import { lireGpx, lireTcx, resumerTrace, puissanceNormalisee } from '../js/trace.js';
-import { familleSortie, nomSport, modeVirtuel, estWorkoutVirtuel, distanceCompteeM, denivelePosCompteM } from '../js/sortie.js';
+import { familleSortie, nomSport, modeVirtuel, estWorkoutVirtuel, distanceCompteeM, denivelePosCompteM, champsChangementType, memeType } from '../js/sortie.js';
 import { fauxGpx, fauxTcx, CSV_STRAVA } from './fausse-archive.mjs';
 
 let echecs = 0;
@@ -120,6 +120,30 @@ egal('parcours virtuel et vélo dehors : distance comptée',
   [distanceCompteeM({ sport: 2, sousSport: 58, modeVirtuel: 'parcours', distanceM: 25000 }), distanceCompteeM({ sport: 2, sousSport: 7, distanceM: 40000 })], [25000, 40000]);
 egal('estWorkoutVirtuel', [estWorkoutVirtuel({ sport: 2, sousSport: 6 }), estWorkoutVirtuel({ sport: 2, sousSport: 6, modeVirtuel: 'parcours' }), estWorkoutVirtuel({ sport: 1 })], [true, false, false]);
 egal('vélo électrique et vélo : même famille', familleSortie({ sport: 21 }).cle, familleSortie({ sport: 2, sousSport: 7 }).cle);
+
+// Changement de type d'une sortie importée
+{
+  const marche = { sport: 11, sousSport: 0, nomSport: 'Marche', veloId: null, segmentsVus: 12, segmentsAuto: undefined };
+  const c = champsChangementType(marche, { sport: 11, sousSport: 0, nomSport: 'Balade du chien' }, 'v1');
+  egal('marche -> balade du chien : type, origine gardée, choisi',
+    [c.nomSport, c.typeOrigine, c.typeChoisi, familleSortie(c).cle], ['Balade du chien', { sport: 11, sousSport: 0, nomSport: 'Marche' }, true, 'chien']);
+  egal('recalculs demandés (estimation, vitesses, segments revus)', [c.puissanceEstimee, c.vitesses, c.segmentsVus, c.segmentsAuto], [null, null, -1, null]);
+  egal('pas de vélo pour une balade', c.veloId, null);
+  const v = champsChangementType(marche, { sport: 2, sousSport: 0, nomSport: 'Vélo' }, 'v1');
+  egal('devient du vélo : vélo par défaut mis', [v.veloId, familleSortie(v).cle], ['v1', 'sport-2']);
+  egal('vélo déjà choisi : gardé', champsChangementType({ ...marche, veloId: 'v2' }, { sport: 2, sousSport: 0, nomSport: 'Vélo' }, 'v1').veloId, undefined);
+  egal('home trainer : pas de vélo par défaut, vélo gardé',
+    [champsChangementType(marche, { sport: 2, sousSport: 6, nomSport: 'Home trainer' }, 'v1').veloId, champsChangementType({ ...marche, veloId: 'v2' }, { sport: 2, sousSport: 6, nomSport: 'Home trainer' }, 'v1').veloId], [undefined, undefined]);
+  const velo = { sport: 2, sousSport: 0, nomSport: 'Vélo', veloId: 'v1' };
+  const m = champsChangementType(velo, { sport: 1, sousSport: 0, nomSport: 'Course à pied' });
+  egal('vélo -> course : vélo retiré', [m.veloId, m.typeOrigine.nomSport], [null, 'Vélo']);
+  // deuxième changement : l'origine reste la toute première ; retour à l'origine = plus de marque
+  const deux = champsChangementType({ ...velo, ...m }, { sport: 11, sousSport: 0, nomSport: 'Marche' });
+  egal('deux changements : origine = la première', deux.typeOrigine.nomSport, 'Vélo');
+  const retour = champsChangementType({ ...velo, ...m }, { sport: 2, sousSport: 0, nomSport: 'Vélo' });
+  egal('retour au type d\'origine', [retour.typeOrigine, retour.typeChoisi, retour.nomSport], [null, false, 'Vélo']);
+  egal('memeType (sous-sport absent = 0)', [memeType({ sport: 2, nomSport: 'Vélo' }, { sport: 2, sousSport: 0, nomSport: 'Vélo' }), memeType({ sport: 2, nomSport: 'Vélo' }, { sport: 2, sousSport: 6, nomSport: 'Vélo' })], [true, false]);
+}
 
 console.log(`\n${echecs} échec(s)`);
 process.exit(echecs ? 1 : 0);

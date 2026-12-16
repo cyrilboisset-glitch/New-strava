@@ -501,6 +501,13 @@ body.sous-page .barre { justify-content: flex-start; gap: 12px; }
 .saisie-duree { grid-template-columns: repeat(3, 1fr); }
 .saisie-ligne .champ-ligne { min-width: 0; }
 .saisie-actions { margin: 8px 0 0; }
+/* Type d'une sortie importée : nom + « Changer le type » */
+.type-sortie { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 8px 0 0; font-size: 14px; color: var(--texte-2); }
+.type-sortie-nom { font-weight: 700; color: var(--texte); }
+.type-sortie-origine { font-size: 13px; }
+.lien-type { background: none; border: 0; padding: 4px 0; color: var(--accent-trait); font: inherit; font-weight: 600; cursor: pointer; }
+.changer-type { flex: 1 1 100%; padding: 12px; border-radius: 14px; background: var(--surface-2); }
+.changer-type .saisie-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .pression { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ligne); }
 .pression-champs { display: grid; gap: 4px; margin-bottom: 8px; }
 .pression .temp-cases { margin-bottom: 6px; }
