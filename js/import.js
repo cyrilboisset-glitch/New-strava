@@ -146,7 +146,9 @@ async function importerSansTrace(infos, bilan, connues) {
 
 async function sortiesConnues() {
   // les activités saisies à la main ne comptent pas comme doublons : un fichier de la même sortie est quand même importé
-  return (await toutesLesSorties()).filter((s) => s.source !== 'manuel').map((s) => ({ id: s.id, debut: s.debut }));
+  // une sortie raccourcie garde aussi son départ d'origine : le même fichier venu d'ailleurs reste un doublon
+  return (await toutesLesSorties()).filter((s) => s.source !== 'manuel')
+    .flatMap((s) => [{ id: s.id, debut: s.debut }, ...(s.rognage?.avant?.debut ? [{ id: s.id, debut: s.rognage.avant.debut }] : [])]);
 }
 
 /**

@@ -113,7 +113,7 @@ export function calculerEstimationsManquantes() {
         const f = await lireFichier(s.id);
         let est = null;
         try {
-          if (f) est = resumerEstimation(pointsDetail((await decoderFichier(f)).records), poidsKg);
+          if (f) est = resumerEstimation(pointsDetail((await decoderFichier(f, s.rognage)).records), poidsKg);
         } catch (e) { console.warn('Estimation impossible', s.id, e); }
         await completerSortie(s.id, () => ({ puissanceEstimee: est ?? { v: VERSION_ESTIMATION, poidsKg, moyW: null, normW: null } }));
       }
@@ -130,7 +130,7 @@ export async function calculerEffortsManquants(sorties, progression = () => {}) 
     progression(fait, aFaire.length);
     const fichier = await lireFichier(s.id);
     try {
-      const pts = fichier ? pointsDetail((await decoderFichier(fichier)).records) : [];
+      const pts = fichier ? pointsDetail((await decoderFichier(fichier, s.rognage)).records) : [];
       await enregistrerEfforts(s, pts);
     } catch (e) {
       console.warn('Efforts non calculés', s.id, e);

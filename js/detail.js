@@ -20,6 +20,7 @@ import { creerVue3d, construireTrace, GCOL } from './vue3d.js';
 import { retirerCarte } from './carte-statique.js';
 import { MODES, MODE_DEFAUT, valeursPoints, morceauxMode, modeDisponible, legende, htmlLegende } from './couleurs-trace.js';
 import { htmlBlocMuscles, installerMuscles, avecMuscles, nettoyer as nettoyerMuscles } from './mannequin.js';
+import { htmlBoutonRognage, ouvrirRognage, fermerRognage } from './rognage-ui.js';
 import { ouvrirSaisie, indexDuType, htmlOptionsType, typeDuChoix } from './saisie-ui.js';
 import { afficherSegmentsSortie, fermerApercuSegment, recordsDesSorties, changerModeVirtuel, reanalyserSortie } from './segments.js';
 import { records, ftpApresSortie } from './stats.js';
@@ -55,6 +56,7 @@ let calquePhotos = null; // pastilles des photos sur la carte Leaflet
 let indexCurseur = null; // point de la sortie sous le curseur des courbes (création de segment)
 
 export function fermerDetail() {
+  fermerRognage();
   pleinEcran?.fermer(true);
   if (carte) { retirerCarte(carte); carte = null; }
   calquePhotos = null;
@@ -748,7 +750,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   let erreur = null;
   if (fichier) {
     try {
-      const d = await decoderFichier(fichier);
+      const d = await decoderFichier(fichier, s.rognage);
       pts = pointsDetail(d.records);
       tours = d.tours;
       evenements = d.evenements ?? [];
@@ -841,6 +843,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
     ${familleSortie(s).cle === 'sport-2' || s.veloId ? htmlChoixVelo(velos, s) : ''}
     ${estVirtuel(s) ? htmlModeVirtuel(s) : ''}
     ${s.source !== 'manuel' ? htmlTypeSortie(s) : ''}
+    ${fichier ? htmlBoutonRognage(s, pts.length) : ''}
     ${s.source === 'manuel' ? '<div class="saisie-actions"><button class="btn secondaire petit" type="button" id="modifier-saisie">✎ Modifier cette activité</button></div>' : ''}
     <div class="partage-sortie">${htmlBoutonImage()}${htmlBoutonMontage()}</div>
   </section>
@@ -975,6 +978,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   }
   // Vélo virtuel : workout (temps seulement) ou parcours réel (segments comptés, avec ★)
   installerTypeSortie(page, s, () => afficherDetail(page, id, toast), toast);
+  page.querySelector('#btn-rognage')?.addEventListener('click', () => ouvrirRognage({ s, fichier, toast, apres: () => afficherDetail(page, id, toast) }));
   page.querySelector('#modifier-saisie')?.addEventListener('click', () => ouvrirSaisie({
     sortie: s, toast,
     apres: (r) => { if (r.supprimee) document.getElementById('btn-retour')?.click(); else afficherDetail(page, id, toast); },

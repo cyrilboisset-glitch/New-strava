@@ -147,7 +147,7 @@ async function pointsDeLaSortie(s, cache) {
   const f = await lireFichier(s.id);
   let pts = [];
   if (f) {
-    try { pts = pointsDetail((await decoderFichier(f)).records); } catch (e) { console.warn('Segments : fichier illisible', s.id, e); }
+    try { pts = pointsDetail((await decoderFichier(f, s.rognage)).records); } catch (e) { console.warn('Segments : fichier illisible', s.id, e); }
   }
   if (cache.size > 20) cache.clear();
   cache.set(s.id, pts);

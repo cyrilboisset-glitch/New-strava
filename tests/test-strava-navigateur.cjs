@@ -1750,7 +1750,7 @@ async function texteToast(page) {
     return c[1].textContent.includes('Nom changé') && c[0].dataset.marque === 'm0' && c[2].dataset.marque === 'm2' && !c[1].dataset.marque;
   }));
 
-  // Sauvegarde automatique dans un dossier (faux dossier en mémoire) : écriture vérifiée, 3 gardées, retrouver
+  // Sauvegarde automatique dans un dossier (faux dossier en mémoire) : un zip par année, seule l'année en cours réécrite, retrouver
   await page.evaluate(() => {
     class FauxFichier {
       constructor(nom) { this.kind = 'file'; this.name = nom; this.blob = new File([], nom); }
@@ -1780,25 +1780,56 @@ async function texteToast(page) {
   const resultat = await page.evaluate(async () => {
     const d = window.__fauxDossier;
     const noms = [...d.fichiers.keys()].sort();
-    const recent = noms.filter((n) => /^goatout-sauvegarde-\d{4}-\d{2}-\d{2}\.zip$/.test(n)).at(-1);
-    const octets = new Uint8Array(await d.fichiers.get(recent).blob.arrayBuffer());
-    return { noms, taille: octets.length, zip: String.fromCharCode(octets[0], octets[1]) };
+    const sorties = await (await import('./js/db.js')).toutesLesSorties();
+    const annees = [...new Set([...sorties.map((s) => new Date(s.debut).getFullYear()), new Date().getFullYear()])].sort();
+    const contenu = {};
+    for (const a of annees) {
+      const f = d.fichiers.get(`goatout-sauvegarde-${a}.zip`);
+      if (!f) continue;
+      const zip = await window.JSZip.loadAsync(await f.blob.arrayBuffer());
+      const index = JSON.parse(await zip.file('sauvegarde-mes-sorties.json').async('string'));
+      contenu[a] = { n: index.sorties.length, bonneAnnee: index.sorties.every((x) => new Date(x.resume.debut).getFullYear() === a), reglages: !!index.reglages?.velos || !!index.reglages?.ftpW, attendu: sorties.filter((s) => new Date(s.debut).getFullYear() === a).length };
+    }
+    return { noms, annees, contenu };
   });
-  const aujourdhui = new Date().toISOString().slice(0, 10);
-  verif('sauvegarde écrite dans le dossier : zip daté du jour, non vide', resultat.noms.includes(`goatout-sauvegarde-${aujourdhui}.zip`) && resultat.taille > 100 && resultat.zip === 'PK', JSON.stringify(resultat));
-  verif('rotation : 3 sauvegardes gardées, la plus ancienne effacée, un autre fichier jamais touché',
-    resultat.noms.join(',') === ['autre-fichier.txt', 'goatout-sauvegarde-2026-01-02.zip', 'goatout-sauvegarde-2026-01-03.zip', `goatout-sauvegarde-${aujourdhui}.zip`].join(','), resultat.noms.join(','));
+  const anneesAttendues = resultat.annees.map((a) => `goatout-sauvegarde-${a}.zip`);
+  verif('première sauvegarde : un zip par année (plusieurs années), plus de sauvegardes datées, un autre fichier jamais touché',
+    resultat.annees.length >= 2 && resultat.noms.join(',') === ['autre-fichier.txt', ...anneesAttendues].join(','), resultat.noms.join(','));
+  verif('chaque zip ne contient que les sorties de son année, toutes, avec les réglages',
+    Object.keys(resultat.contenu).length === resultat.annees.length && Object.values(resultat.contenu).every((c) => c.bonneAnnee && c.n === c.attendu && c.reglages), JSON.stringify(resultat.contenu));
+  // Sauvegardes suivantes : seule l'année en cours est réécrite ; une année passée seulement si une sortie y change
+  const avantSuivante = await page.evaluate(() => { const d = window.__fauxDossier; window.__blobs = new Map([...d.fichiers].map(([n, f]) => [n, f.blob])); document.getElementById('toast').textContent = ''; return true; });
+  await page.click('#bloc-sauvegarde-auto [data-a="maintenant"]');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.startsWith('Sauvegarde faite'), null, { timeout: 60000 });
+  const reecrits = async () => page.evaluate(() => [...window.__fauxDossier.fichiers].filter(([n, f]) => window.__blobs.get(n) !== f.blob).map(([n]) => n).sort());
+  const anneeCourante = new Date().getFullYear();
+  const r1 = await reecrits();
+  verif('sauvegarde suivante : seul le fichier de l\'année en cours est réécrit', avantSuivante && r1.join(',') === `goatout-sauvegarde-${anneeCourante}.zip`, r1.join(','));
+  verif('message : le fichier de l\'année', (await page.textContent('#toast')).includes(`goatout-sauvegarde-${anneeCourante}.zip`), await page.textContent('#toast'));
+  const anneePassee = await page.evaluate(async (enCours) => {
+    const db = await import('./js/db.js');
+    const s = (await db.toutesLesSorties()).find((x) => new Date(x.debut).getFullYear() < enCours);
+    await db.completerSortie(s.id, () => ({ nom: `${s.nom ?? 'Sortie'} (renommée)` }));
+    const d = window.__fauxDossier; window.__blobs = new Map([...d.fichiers].map(([n, f]) => [n, f.blob]));
+    return new Date(s.debut).getFullYear();
+  }, anneeCourante);
+  await page.evaluate(() => { document.getElementById('toast').textContent = ''; });
+  await page.click('#bloc-sauvegarde-auto [data-a="maintenant"]');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.startsWith('Sauvegarde faite'), null, { timeout: 60000 });
+  const r2 = await reecrits();
+  verif('sortie d\'une année passée renommée : cette année-là est réécrite aussi, pas les autres',
+    r2.join(',') === [`goatout-sauvegarde-${anneePassee}.zip`, `goatout-sauvegarde-${anneeCourante}.zip`].sort().join(','), r2.join(','));
   verif('Profil : dernière sauvegarde affichée', (await page.textContent('#bloc-sauvegarde-auto')).includes('Dernière sauvegarde :'));
   await page.locator('#bloc-sauvegarde-auto').screenshot({ path: path.join(CAPTURES, 'sauvegarde-auto.png') });
   await page.evaluate(() => { location.hash = ''; });
   await page.waitForSelector('#accueil:not([hidden])');
   verif('bandeau : disparu une fois les données sauvegardées', await page.isHidden('#bandeau-protection'));
-  // Retrouver : le zip le plus récent du dossier repart par l'import (tout y est déjà : rien de nouveau)
+  // Retrouver : tous les zips par année repartent par l'import (tout y est déjà : rien de nouveau)
   await page.evaluate(() => { location.hash = '#profil'; });
   await page.waitForSelector('#bloc-sauvegarde-auto [data-a="retrouver"]');
   await page.click('#bloc-sauvegarde-auto [data-a="retrouver"]');
   await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Aucune nouvelle sortie'), null, { timeout: 60000 });
-  verif('retrouver ma sauvegarde : le zip du dossier est restauré (sorties déjà connues sautées)', (await page.textContent('#toast')).includes('Aucune nouvelle sortie'), await page.textContent('#toast'));
+  verif('retrouver ma sauvegarde : les zips par année sont restaurés (sorties déjà connues sautées)', (await page.textContent('#toast')).includes('Aucune nouvelle sortie'), await page.textContent('#toast'));
   await page.evaluate(() => { location.hash = ''; });
   await page.waitForSelector('#accueil:not([hidden])');
 
@@ -1982,6 +2013,69 @@ async function texteToast(page) {
     return { chemins, effacee, nouvelles: bilan.nouvelles, photos: s?.photos?.length, octets: (await db.lireFichier(id))?.octets?.byteLength };
   }, idPhoto);
   verif('sauvegarde : la photo est dans le zip ; sortie supprimée = photo effacée ; restaurée avec sa photo', sauvePhotos.chemins.length === 1 && sauvePhotos.effacee && sauvePhotos.nouvelles === 1 && sauvePhotos.photos === 1 && sauvePhotos.octets > 10000, JSON.stringify(sauvePhotos));
+
+  // ---- Raccourcir une activité : curseur en bas, carte au-dessus, départ / arrivée déplaçables ----
+  const idRog = await page.evaluate(async (evite) => {
+    const db = await import('./js/db.js');
+    for (const s of await db.toutesLesSorties()) if (s.id !== evite && s.source !== 'manuel' && s.trace?.length > 10 && s.distanceM > 1000 && (await db.lireFichier(s.id))?.octets) return s.id;
+    return null;
+  }, idPhoto);
+  verif('raccourcir : une sortie avec trace et fichier', !!idRog);
+  const avantRog = await page.evaluate(async (id) => { const s = await (await import('./js/db.js')).lireSortie(id); return { distanceM: s.distanceM, debut: s.debut, dureeTotaleS: s.dureeTotaleS }; }, idRog);
+  await page.goto(URL_APPLI + '#sortie=' + encodeURIComponent(idRog));
+  await page.waitForSelector('#btn-rognage');
+  await page.click('#btn-rognage');
+  await page.waitForSelector('.rognage .rognage-poignee[data-p="fin"]');
+  await page.waitForTimeout(400);
+  const maxRog = +(await page.getAttribute('.rognage [data-p="fin"]', 'max'));
+  verif('raccourcir : écran ouvert (carte, profil, deux poignées, deux repères)', maxRog > 10
+    && !!(await page.$('.rognage .rognage-carte .leaflet-container, .rognage .rognage-carte.leaflet-container'))
+    && !!(await page.$('.rognage .rognage-profil')) && (await page.$$('.rognage .rognage-repere')).length === 2);
+  const chiffresAvant = await page.textContent('.rognage .rognage-chiffres');
+  // déplacer l'arrivée à la moitié et le départ au quart
+  await page.evaluate((m) => {
+    const fixer = (p, v) => { const e = document.querySelector(`.rognage [data-p="${p}"]`); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); };
+    fixer('fin', Math.round(m / 2)); fixer('debut', Math.round(m / 4));
+  }, maxRog);
+  await page.waitForTimeout(300);
+  const chiffresApres = await page.textContent('.rognage .rognage-chiffres');
+  verif('raccourcir : les chiffres suivent les poignées (« coupés » affiché)', chiffresApres !== chiffresAvant && /coup/.test(chiffresApres), chiffresApres);
+  // la poignée du départ ne peut pas passer après l'arrivée
+  await page.evaluate(() => { const e = document.querySelector('.rognage [data-p="debut"]'); e.value = e.max; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  const bornes = await page.evaluate(() => [+document.querySelector('.rognage [data-p="debut"]').value, +document.querySelector('.rognage [data-p="fin"]').value]);
+  verif('raccourcir : le départ reste avant l\'arrivée', bornes[0] < bornes[1], JSON.stringify(bornes));
+  await page.evaluate((m) => { const e = document.querySelector('.rognage [data-p="debut"]'); e.value = String(Math.round(m / 4)); e.dispatchEvent(new Event('input', { bubbles: true })); }, maxRog);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(CAPTURES, 'rognage.png') });
+  await page.click('.rognage [data-a="enregistrer"]');
+  await page.waitForSelector('.rognage', { state: 'detached' });
+  await page.waitForSelector('.rognage-note');
+  const apresRog = await page.evaluate(async (id) => { const s = await (await import('./js/db.js')).lireSortie(id); return { distanceM: s.distanceM, debut: s.debut, dureeTotaleS: s.dureeTotaleS, rognage: s.rognage }; }, idRog);
+  verif('raccourcir : enregistré (distance et durée plus courtes, départ plus tard, origine gardée)',
+    apresRog.rognage && apresRog.distanceM < avantRog.distanceM * 0.4 && apresRog.dureeTotaleS < avantRog.dureeTotaleS && apresRog.debut > avantRog.debut
+    && apresRog.rognage.avant.distanceM === avantRog.distanceM, JSON.stringify({ avantRog, d: apresRog.distanceM, t: apresRog.dureeTotaleS }));
+  verif('raccourcir : note « Raccourcie » dans le détail', /Raccourcie/.test(await page.textContent('.rognage-note')));
+  // le détail relit le fichier avec le rognage : la courbe et la carte ne montrent que la partie gardée
+  const ptsDetail = await page.evaluate(async (id) => {
+    const db = await import('./js/db.js'); const { decoderFichier } = await import('./js/fichier.js');
+    const s = await db.lireSortie(id); const lu = await decoderFichier(await db.lireFichier(id), s.rognage);
+    return { premier: +new Date(lu.records[0].horodatage), dernier: +new Date(lu.records.at(-1).horodatage), r: s.rognage };
+  }, idRog);
+  verif('raccourcir : le fichier relu ne garde que la partie choisie', ptsDetail.premier >= ptsDetail.r.debutMs && ptsDetail.dernier <= ptsDetail.r.finMs);
+  // Échap ferme sans rien changer
+  await page.click('#btn-rognage');
+  await page.waitForSelector('.rognage [data-a="complete"]');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.rognage', { state: 'detached' });
+  verif('raccourcir : Échap ferme sans rien changer', (await page.evaluate(async (id) => (await (await import('./js/db.js')).lireSortie(id)).distanceM, idRog)) === apresRog.distanceM);
+  // revenir à l'activité complète
+  await page.click('#btn-rognage');
+  await page.waitForSelector('.rognage [data-a="complete"]');
+  await page.click('.rognage [data-a="complete"]');
+  await page.waitForSelector('.rognage', { state: 'detached' });
+  await page.waitForFunction(() => !document.querySelector('.rognage-note'));
+  const remise = await page.evaluate(async (id) => { const s = await (await import('./js/db.js')).lireSortie(id); return { distanceM: s.distanceM, debut: s.debut, rognage: s.rognage ?? null }; }, idRog);
+  verif('raccourcir : activité complète remise', remise.rognage === null && remise.distanceM === avantRog.distanceM && remise.debut === avantRog.debut, JSON.stringify(remise));
 
   // ---- Récapitulatif de l'année (Progrès, et proposé d'office le 1er janvier) ----
   await page.goto(URL_APPLI + '#progres');

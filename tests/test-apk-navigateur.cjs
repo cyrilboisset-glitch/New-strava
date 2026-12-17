@@ -109,7 +109,8 @@ function fauxPont() {
   const zip = await JSZip.loadAsync(Buffer.from(etat.dossiers['content://faux/goatout-sauvegardes'][nomZip], 'base64'));
   verif('le zip écrit est un zip de sauvegarde valide', !!zip.file('sauvegarde-mes-sorties.json'));
   verif('pas de fichier temporaire resté dans le dossier', Object.keys(etat.dossiers['content://faux/goatout-sauvegardes']).every((n) => !n.endsWith('.part')));
-  await page.waitForFunction(() => /Dossier|dossier/.test(document.querySelector('#page-reglages, body').textContent), null, { timeout: 5000 });
+  // plusieurs fichiers (un par année) : le Profil se redessine à la fin de la sauvegarde
+  await page.waitForFunction(() => document.body.textContent.includes('GOATout (faux)'), null, { timeout: 30000 }).catch(() => {});
   verif('Profil : dossier choisi affiché', (await page.textContent('body')).includes('GOATout (faux)'));
 
   // Enregistrer dans Téléchargements
