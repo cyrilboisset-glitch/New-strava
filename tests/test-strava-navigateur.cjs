@@ -2014,6 +2014,69 @@ async function texteToast(page) {
   }, idPhoto);
   verif('sauvegarde : la photo est dans le zip ; sortie supprimée = photo effacée ; restaurée avec sa photo', sauvePhotos.chemins.length === 1 && sauvePhotos.effacee && sauvePhotos.nouvelles === 1 && sauvePhotos.photos === 1 && sauvePhotos.octets > 10000, JSON.stringify(sauvePhotos));
 
+  // ---- Raccourcir une activité : curseur en bas, carte au-dessus, départ / arrivée déplaçables ----
+  const idRog = await page.evaluate(async (evite) => {
+    const db = await import('./js/db.js');
+    for (const s of await db.toutesLesSorties()) if (s.id !== evite && s.source !== 'manuel' && s.trace?.length > 10 && s.distanceM > 1000 && (await db.lireFichier(s.id))?.octets) return s.id;
+    return null;
+  }, idPhoto);
+  verif('raccourcir : une sortie avec trace et fichier', !!idRog);
+  const avantRog = await page.evaluate(async (id) => { const s = await (await import('./js/db.js')).lireSortie(id); return { distanceM: s.distanceM, debut: s.debut, dureeTotaleS: s.dureeTotaleS }; }, idRog);
+  await page.goto(URL_APPLI + '#sortie=' + encodeURIComponent(idRog));
+  await page.waitForSelector('#btn-rognage');
+  await page.click('#btn-rognage');
+  await page.waitForSelector('.rognage .rognage-poignee[data-p="fin"]');
+  await page.waitForTimeout(400);
+  const maxRog = +(await page.getAttribute('.rognage [data-p="fin"]', 'max'));
+  verif('raccourcir : écran ouvert (carte, profil, deux poignées, deux repères)', maxRog > 10
+    && !!(await page.$('.rognage .rognage-carte .leaflet-container, .rognage .rognage-carte.leaflet-container'))
+    && !!(await page.$('.rognage .rognage-profil')) && (await page.$$('.rognage .rognage-repere')).length === 2);
+  const chiffresAvant = await page.textContent('.rognage .rognage-chiffres');
+  // déplacer l'arrivée à la moitié et le départ au quart
+  await page.evaluate((m) => {
+    const fixer = (p, v) => { const e = document.querySelector(`.rognage [data-p="${p}"]`); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); };
+    fixer('fin', Math.round(m / 2)); fixer('debut', Math.round(m / 4));
+  }, maxRog);
+  await page.waitForTimeout(300);
+  const chiffresApres = await page.textContent('.rognage .rognage-chiffres');
+  verif('raccourcir : les chiffres suivent les poignées (« coupés » affiché)', chiffresApres !== chiffresAvant && /coup/.test(chiffresApres), chiffresApres);
+  // la poignée du départ ne peut pas passer après l'arrivée
+  await page.evaluate(() => { const e = document.querySelector('.rognage [data-p="debut"]'); e.value = e.max; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  const bornes = await page.evaluate(() => [+document.querySelector('.rognage [data-p="debut"]').value, +document.querySelector('.rognage [data-p="fin"]').value]);
+  verif('raccourcir : le départ reste avant l\'arrivée', bornes[0] < bornes[1], JSON.stringify(bornes));
+  await page.evaluate((m) => { const e = document.querySelector('.rognage [data-p="debut"]'); e.value = String(Math.round(m / 4)); e.dispatchEvent(new Event('input', { bubbles: true })); }, maxRog);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(CAPTURES, 'rognage.png') });
+  await page.click('.rognage [data-a="enregistrer"]');
+  await page.waitForSelector('.rognage', { state: 'detached' });
+  await page.waitForSelector('.rognage-note');
+  const apresRog = await page.evaluate(async (id) => { const s = await (await import('./js/db.js')).lireSortie(id); return { distanceM: s.distanceM, debut: s.debut, dureeTotaleS: s.dureeTotaleS, rognage: s.rognage }; }, idRog);
+  verif('raccourcir : enregistré (distance et durée plus courtes, départ plus tard, origine gardée)',
+    apresRog.rognage && apresRog.distanceM < avantRog.distanceM * 0.4 && apresRog.dureeTotaleS < avantRog.dureeTotaleS && apresRog.debut > avantRog.debut
+    && apresRog.rognage.avant.distanceM === avantRog.distanceM, JSON.stringify({ avantRog, d: apresRog.distanceM, t: apresRog.dureeTotaleS }));
+  verif('raccourcir : note « Raccourcie » dans le détail', /Raccourcie/.test(await page.textContent('.rognage-note')));
+  // le détail relit le fichier avec le rognage : la courbe et la carte ne montrent que la partie gardée
+  const ptsDetail = await page.evaluate(async (id) => {
+    const db = await import('./js/db.js'); const { decoderFichier } = await import('./js/fichier.js');
+    const s = await db.lireSortie(id); const lu = await decoderFichier(await db.lireFichier(id), s.rognage);
+    return { premier: +new Date(lu.records[0].horodatage), dernier: +new Date(lu.records.at(-1).horodatage), r: s.rognage };
+  }, idRog);
+  verif('raccourcir : le fichier relu ne garde que la partie choisie', ptsDetail.premier >= ptsDetail.r.debutMs && ptsDetail.dernier <= ptsDetail.r.finMs);
+  // Échap ferme sans rien changer
+  await page.click('#btn-rognage');
+  await page.waitForSelector('.rognage [data-a="complete"]');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.rognage', { state: 'detached' });
+  verif('raccourcir : Échap ferme sans rien changer', (await page.evaluate(async (id) => (await (await import('./js/db.js')).lireSortie(id)).distanceM, idRog)) === apresRog.distanceM);
+  // revenir à l'activité complète
+  await page.click('#btn-rognage');
+  await page.waitForSelector('.rognage [data-a="complete"]');
+  await page.click('.rognage [data-a="complete"]');
+  await page.waitForSelector('.rognage', { state: 'detached' });
+  await page.waitForFunction(() => !document.querySelector('.rognage-note'));
+  const remise = await page.evaluate(async (id) => { const s = await (await import('./js/db.js')).lireSortie(id); return { distanceM: s.distanceM, debut: s.debut, rognage: s.rognage ?? null }; }, idRog);
+  verif('raccourcir : activité complète remise', remise.rognage === null && remise.distanceM === avantRog.distanceM && remise.debut === avantRog.debut, JSON.stringify(remise));
+
   // ---- Récapitulatif de l'année (Progrès, et proposé d'office le 1er janvier) ----
   await page.goto(URL_APPLI + '#progres');
   await page.waitForSelector('#bloc-recap [data-recap]');

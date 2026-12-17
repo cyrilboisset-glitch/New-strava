@@ -27,7 +27,7 @@ export async function analyserVitessesPassages(passages, sorties, velos, progres
     try {
       const f = s ? await lireFichier(sortieId) : null;
       if (!f || (f.format ?? 'fit') !== 'fit') { sansVitesses += liste.length; continue; }
-      const d = await decoderFichier(f);
+      const d = await decoderFichier(f, s.rognage);
       const pts = pointsDetail(d.records);
       let t0 = 0;
       for (const r of d.records) if (r.horodatage instanceof Date && (!t0 || +r.horodatage < t0)) t0 = +r.horodatage;

@@ -31,7 +31,7 @@ export function calculerVitessesManquantes() {
         try {
           const f = await lireFichier(s.id);
           if (f && (f.format ?? 'fit') === 'fit') {
-            const d = await decoderFichier(f);
+            const d = await decoderFichier(f, s.rognage);
             const pts = pointsDetail(d.records);
             let t0 = 0;
             for (const r of d.records) if (r.horodatage instanceof Date && (!t0 || +r.horodatage < t0)) t0 = +r.horodatage;

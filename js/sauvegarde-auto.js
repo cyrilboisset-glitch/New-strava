@@ -60,7 +60,7 @@ function empreinte(texte) {
 
 /**
  * Signature des sorties d'une année : change seulement si ce que l'on sauvegarde vraiment change (sortie
- * ajoutée ou retirée, nom, type, vélo, chiffres saisis, muscles, photos, course). Les calculs faits en
+ * ajoutée ou retirée, nom, type, vélo, chiffres saisis, muscles, photos, course, sortie raccourcie). Les calculs faits en
  * arrière-plan (segments vus, estimations…) ne la changent pas : ils se refont après une restauration.
  */
 export function signatureAnnee(sorties) {
@@ -68,6 +68,7 @@ export function signatureAnnee(sorties) {
     s.id, s.debut, s.nom ?? '', s.sport ?? '', s.sousSport ?? 0, s.nomSport ?? '', s.veloId ?? '', s.modeVirtuel ?? '',
     s.dureeChronoS ?? '', s.distanceM ?? '', s.denivelePosM ?? '', s.fcMoy ?? '', s.puissanceMoyW ?? '', s.calories ?? '',
     JSON.stringify(s.muscles ?? null), (s.photos ?? []).map((p) => p.id).join('+'), s.course?.debut ?? '', s.typeOrigine?.nomSport ?? '',
+    s.rognage ? `${s.rognage.debutMs}-${s.rognage.finMs}` : '',
   ].join('|')).sort();
   return `${sorties.length}-${empreinte(lignes.join('\n'))}`;
 }
