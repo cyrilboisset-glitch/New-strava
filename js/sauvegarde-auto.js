@@ -69,6 +69,8 @@ export function signatureAnnee(sorties) {
     s.dureeChronoS ?? '', s.distanceM ?? '', s.denivelePosM ?? '', s.fcMoy ?? '', s.puissanceMoyW ?? '', s.calories ?? '',
     JSON.stringify(s.muscles ?? null), (s.photos ?? []).map((p) => p.id).join('+'), s.course?.debut ?? '', s.typeOrigine?.nomSport ?? '',
     s.rognage ? `${s.rognage.debutMs}-${s.rognage.finMs}` : '',
+    // ajouté seulement quand la coche est mise : les signatures des années déjà écrites ne changent pas
+    ...(s.avecChien ? ['chien'] : []),
   ].join('|')).sort();
   return `${sorties.length}-${empreinte(lignes.join('\n'))}`;
 }

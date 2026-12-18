@@ -134,7 +134,17 @@ export function records(sorties, durees, depuisMs = -Infinity) {
 
 // ---- Objectifs (semaine, mois ou année en cours) --------------------------------------
 
-export const TYPES_OBJECTIF = { distance: 'Distance', denivele: 'Dénivelé', ftp: 'FTP', seances: 'Séances de muscu', tempsmuscu: 'Temps de muscu' };
+export const TYPES_OBJECTIF = {
+  distance: 'Distance', denivele: 'Dénivelé', ftp: 'FTP', seances: 'Séances de muscu', tempsmuscu: 'Temps de muscu',
+  chiendistance: 'Distance avec le chien', chiendenivele: 'Dénivelé avec le chien', chientemps: 'Temps avec le chien',
+};
+/**
+ * Grandeur calculée pour un type d'objectif : les objectifs « avec le chien » se calculent comme la distance,
+ * le dénivelé ou le temps (en heures, comme le temps de muscu) ; seules les sorties qui comptent changent.
+ */
+export function grandeurObjectif(type) {
+  return { chiendistance: 'distance', chiendenivele: 'denivele', chientemps: 'tempsmuscu' }[type] ?? type;
+}
 export const PERIODES_OBJECTIF = { semaine: 'Semaine', mois: 'Mois', annee: 'Année' };
 
 /**
@@ -195,7 +205,8 @@ export function courbeObjectif(obj, sorties, maintenantMs = Date.now(), { ftpW =
   };
   let reel;
   let objectif;
-  if (obj.type === 'ftp') {
+  const g = grandeurObjectif(obj.type);
+  if (g === 'ftp') {
     const depart = a.departFtpW ?? ftpW ?? null;
     const points = historiqueFtp(sorties).filter((p) => p.tMs >= debutMs && p.tMs <= maintenantMs).map((p) => ({ t: p.tMs, v: p.ftpW }));
     reel = [...(depart != null ? [{ t: debutMs, v: depart }] : []), ...points];
@@ -205,7 +216,7 @@ export function courbeObjectif(obj, sorties, maintenantMs = Date.now(), { ftpW =
     const valeur = {
       distance: (s) => distanceCompteeM(s) / 1000, denivele: (s) => denivelePosCompteM(s),
       seances: () => 1, tempsmuscu: (s) => (s.dureeChronoS ?? 0) / 3600,
-    }[obj.type];
+    }[g];
     let cumul = 0;
     reel = [{ t: debutMs, v: 0 }];
     // un palier le jour de chaque sortie : la courbe monte pendant ce jour-là, reste plate entre deux sorties
@@ -282,11 +293,12 @@ export function avancementObjectif(obj, sorties, maintenantMs = Date.now(), { ft
   let attendu = null;
   let sortieFtp = null;
   let departFtpW = null;
-  if (obj.type === 'distance') { fait = dans.reduce((a, s) => a + distanceCompteeM(s), 0) / 1000; attendu = cible * partEcoulee; }
-  else if (obj.type === 'denivele') { fait = dans.reduce((a, s) => a + denivelePosCompteM(s), 0); attendu = cible * partEcoulee; }
-  // musculation : `sorties` ne contient que les séances ; le temps est compté en heures
-  else if (obj.type === 'seances') { fait = dans.length; attendu = cible * partEcoulee; }
-  else if (obj.type === 'tempsmuscu') { fait = dans.reduce((a, s) => a + (s.dureeChronoS ?? 0), 0) / 3600; attendu = cible * partEcoulee; }
+  const g = grandeurObjectif(obj.type);
+  if (g === 'distance') { fait = dans.reduce((a, s) => a + distanceCompteeM(s), 0) / 1000; attendu = cible * partEcoulee; }
+  else if (g === 'denivele') { fait = dans.reduce((a, s) => a + denivelePosCompteM(s), 0); attendu = cible * partEcoulee; }
+  // musculation : `sorties` ne contient que les séances ; le temps est compté en heures (aussi pour le chien)
+  else if (g === 'seances') { fait = dans.length; attendu = cible * partEcoulee; }
+  else if (g === 'tempsmuscu') { fait = dans.reduce((a, s) => a + (s.dureeChronoS ?? 0), 0) / 3600; attendu = cible * partEcoulee; }
   else {
     const maintenant = estimerFtp(sorties, maintenantMs);
     fait = maintenant?.ftpW ?? 0;
