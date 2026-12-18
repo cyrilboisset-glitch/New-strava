@@ -53,6 +53,10 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk "GOATout-${VERSION_APPLI}.apk"
           cp android/app/build/outputs/apk/release/app-release.apk GOATout.apk
           ls -la *.apk
+          # lu par le bouton « Vérifier les mises à jour » de l'appli (Profil)
+          printf '{"versionCode": %s, "versionName": "%s", "date": "%s"}\n' \
+            "${{ github.run_number }}" "$VERSION_APPLI" "$(date -u +%FT%TZ)" > version.json
+          cat version.json
 
       - uses: actions/upload-artifact@v4
         with:
@@ -69,6 +73,6 @@ jobs:
             TAG=apk-essai; TITRE="GOATout APK — essai (${GITHUB_REF_NAME})"; PRE="--prerelease"
           fi
           gh release delete "$TAG" --cleanup-tag --yes || true
-          gh release create "$TAG" GOATout.apk --title "$TITRE" $PRE \
+          gh release create "$TAG" GOATout.apk version.json --title "$TITRE" $PRE \
             --notes "Version ${VERSION_APPLI} (build n° ${{ github.run_number }}, $(date -u +%F)). À installer sur Android : ouvrir le fichier GOATout.apk, autoriser « sources inconnues » si le téléphone le demande." \
             --target "$GITHUB_SHA"

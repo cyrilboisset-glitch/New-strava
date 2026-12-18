@@ -1,6 +1,7 @@
 // Interface : carte de synchronisation + liste des sorties par mois, et
 // navigation vers le détail d'une sortie (#sortie=…) et les réglages (#reglages).
 import { modeApk, partagesRecus, surPartageRecu } from './apk.js'; // en premier : définit showDirectoryPicker, etc. dans l'APK
+import { verifierAuDemarrage } from './mise-a-jour.js';
 import { toutesLesSorties, lireReglage, ecrireReglage, viderPartages, versionBase, protegerStockage } from './db.js';
 import { familleSortie, estWorkoutVirtuel, distanceCompteeM, denivelePosCompteM, avecLeChien } from './sortie.js';
 import { chargeSortie } from './analyse.js';
@@ -28,7 +29,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.29 · Avec le chien';
+export const VERSION_APPLI = '0.39.30 · Bouton de mise à jour';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
@@ -816,6 +817,7 @@ async function demarrer() {
   protegerStockage(); // sans attendre : Chrome répond seul, sans fenêtre
   majProtection();
   setTimeout(() => sauvegarderDansDossier().then(majProtection).catch(() => {}), 8000); // une sauvegarde par jour, si l'autorisation est encore là
+  setTimeout(() => verifierAuDemarrage(toast).catch(() => {}), 5000); // APK : nouvelle version publiée ?
   chercherSegments();
   // 1er janvier : récapitulatif animé de l'année qui vient de finir (une seule fois)
   if (!location.hash) setTimeout(() => proposerRecap(toast).catch((e) => console.warn('Récapitulatif', e)), 1200);

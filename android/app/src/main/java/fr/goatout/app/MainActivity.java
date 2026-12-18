@@ -6,12 +6,14 @@ import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.util.Base64;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
@@ -36,6 +38,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -57,6 +62,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FICHIER = 1;
     private static final int REQ_DOSSIER = 2;
     private static final int REQ_POSITION = 3;
+    // Mise à jour : l'APK et son numéro de version publiés par GitHub Actions (release « apk-derniere »)
+    private static final String DEPOT_MAJ = "https://github.com/cyrilboisset-glitch/New-strava/releases/download/apk-derniere/";
 
     private WebView webView;
     private SharedPreferences prefs;
@@ -589,5 +596,125 @@ public class MainActivity extends Activity {
 
         // ---- Écriture (commun : enregistrer, partager) : même ecrire / fermer ----
         // (fermerEcriture ferme aussi un flux « partager » : pas de fin à faire)
+
+        // ---- Mise à jour de l'appli ----
+
+        /** {code, nom} de la version installée */
+        @JavascriptInterface
+        public String versionInstallee() {
+            JSONObject o = new JSONObject();
+            try {
+                PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
+                o.put("code", p.getLongVersionCode());
+                o.put("nom", p.versionName);
+            } catch (Exception ignore) { }
+            return o.toString();
+        }
+
+        /** Répond le contenu de version.json publié avec l'APK ({versionCode, versionName, date}) ou {erreur} */
+        @JavascriptInterface
+        public void verifierMiseAJour(String idReponse) {
+            new Thread(() -> {
+                try {
+                    HttpURLConnection c = connexion(DEPOT_MAJ + "version.json");
+                    if (c.getResponseCode() != 200) throw new IOException("réponse " + c.getResponseCode());
+                    try (InputStream in = c.getInputStream()) {
+                        String txt = new String(lireTout(in), StandardCharsets.UTF_8);
+                        new JSONObject(txt); // vérifie que c'est bien du JSON
+                        repondre(idReponse, txt);
+                    }
+                } catch (Exception e) {
+                    repondre(idReponse, erreurJson(e));
+                }
+            }).start();
+        }
+
+        /**
+         * Télécharge le nouvel APK et ouvre l'installateur d'Android (la mise à jour garde les données :
+         * même clé de signature). La première fois, Android demande d'autoriser GOATout à installer des
+         * applis : on ouvre ce réglage et on répond {etat: "autorisation"}. Avancement : window.__majProgression(%).
+         */
+        @JavascriptInterface
+        public void installerMiseAJour(String idReponse) {
+            if (!getPackageManager().canRequestPackageInstalls()) {
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                    } catch (Exception ignore) { }
+                });
+                repondre(idReponse, "{\"etat\":\"autorisation\"}");
+                return;
+            }
+            new Thread(() -> {
+                try {
+                    File dossier = new File(getCacheDir(), "maj");
+                    //noinspection ResultOfMethodCallIgnored
+                    dossier.mkdirs();
+                    File apk = new File(dossier, "GOATout.apk");
+                    HttpURLConnection c = connexion(DEPOT_MAJ + "GOATout.apk");
+                    if (c.getResponseCode() != 200) throw new IOException("réponse " + c.getResponseCode());
+                    long total = c.getContentLengthLong();
+                    try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(apk)) {
+                        byte[] tampon = new byte[64 * 1024];
+                        long lu = 0;
+                        int n;
+                        int dernier = -1;
+                        while ((n = in.read(tampon)) > 0) {
+                            out.write(tampon, 0, n);
+                            lu += n;
+                            int pct = total > 0 ? (int) (lu * 100 / total) : -1;
+                            if (pct != dernier) { dernier = pct; progression(pct); }
+                        }
+                    }
+                    // contrôle : bien un APK de GOATout, plus récent que celui installé
+                    PackageInfo nouveau = getPackageManager().getPackageArchiveInfo(apk.getPath(), 0);
+                    PackageInfo actuel = getPackageManager().getPackageInfo(getPackageName(), 0);
+                    if (nouveau == null || !getPackageName().equals(nouveau.packageName)) throw new IOException("fichier téléchargé illisible");
+                    if (nouveau.getLongVersionCode() <= actuel.getLongVersionCode()) {
+                        repondre(idReponse, "{\"etat\":\"a-jour\"}");
+                        return;
+                    }
+                    Uri u = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", apk);
+                    Intent i = new Intent(Intent.ACTION_VIEW);
+                    i.setDataAndType(u, "application/vnd.android.package-archive");
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    runOnUiThread(() -> startActivity(i));
+                    repondre(idReponse, "{\"etat\":\"installation\"}");
+                } catch (Exception e) {
+                    repondre(idReponse, erreurJson(e));
+                }
+            }).start();
+        }
+    }
+
+    // ---- Outils de la mise à jour ----
+
+    private static HttpURLConnection connexion(String adresse) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(adresse).openConnection();
+        c.setInstanceFollowRedirects(true); // github.com -> serveur des fichiers (https -> https)
+        c.setUseCaches(false);
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        c.setRequestProperty("User-Agent", "GOATout-APK");
+        return c;
+    }
+
+    private static byte[] lireTout(InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        byte[] t = new byte[16 * 1024];
+        int n;
+        while ((n = in.read(t)) > 0) b.write(t, 0, n);
+        return b.toByteArray();
+    }
+
+    private static String erreurJson(Exception e) {
+        JSONObject o = new JSONObject();
+        try { o.put("erreur", e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()); } catch (Exception ignore) { }
+        return o.toString();
+    }
+
+    private void progression(int pct) {
+        final String js = "window.__majProgression && window.__majProgression(" + pct + ")";
+        runOnUiThread(() -> webView.evaluateJavascript(js, null));
     }
 }
