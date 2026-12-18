@@ -162,6 +162,38 @@ export async function partagesRecus() {
 }
 export const surPartageRecu = (f) => { ecouteursPartage.push(f); };
 
+// ---- Mise à jour de l'appli (bouton du Profil, voir mise-a-jour.js) ----------------------------
+
+function appelNatif(methode) {
+  return new Promise((resolve) => {
+    const id = `d${++compteur}`;
+    attentes.set(id, resolve);
+    N[methode](id);
+  });
+}
+
+/** {code, nom} de l'APK installé, null hors APK */
+export function versionInstalleeNatif() {
+  if (!N?.versionInstallee) return null;
+  try { return JSON.parse(N.versionInstallee()); } catch { return null; }
+}
+
+/** version.json publié avec la dernière APK : {versionCode, versionName, date} ou {erreur} */
+export function verifierMiseAJourNatif() {
+  if (!N?.verifierMiseAJour) return Promise.resolve({ erreur: 'appli trop ancienne' });
+  return appelNatif('verifierMiseAJour');
+}
+
+/**
+ * Télécharge et lance l'installation : {etat: 'installation' | 'autorisation' | 'a-jour'} ou {erreur}.
+ * progression(pourcentage) pendant le téléchargement (-1 si la taille est inconnue).
+ */
+export function installerMiseAJourNatif(progression = () => {}) {
+  if (!N?.installerMiseAJour) return Promise.resolve({ erreur: 'appli trop ancienne' });
+  globalThis.__majProgression = progression;
+  return appelNatif('installerMiseAJour').finally(() => { globalThis.__majProgression = null; });
+}
+
 if (N) {
   globalThis.__natifRepondre = (id, json) => {
     const a = attentes.get(id);

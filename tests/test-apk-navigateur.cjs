@@ -50,6 +50,19 @@ function fauxPont() {
     partager(noms, types, titre, texte) { const e = lire(); e.dernierPartage = { noms: JSON.parse(noms), titre, texte }; ecrire(e); },
     partagesRecus() { const e = lire(); const r = e.recus; e.recus = []; ecrire(e); return JSON.stringify(r); },
     partageLu() {},
+    // mise à jour : APK installée build 120, publiée build 125 ; la 1re installation demande l'autorisation
+    versionInstallee() { return JSON.stringify({ code: 120, nom: '0.39.29' }); },
+    verifierMiseAJour(id) {
+      const e = lire(); e.majVerifs = (e.majVerifs || 0) + 1; ecrire(e);
+      setTimeout(() => window.__natifRepondre(id, JSON.stringify({ versionCode: 125, versionName: '0.39.30', date: '2026-12-18T10:00:00Z' })), 5);
+    },
+    installerMiseAJour(id) {
+      const e = lire();
+      if (!e.majAutorisee) { e.majAutorisee = true; ecrire(e); setTimeout(() => window.__natifRepondre(id, '{"etat":"autorisation"}'), 5); return; }
+      setTimeout(() => window.__majProgression?.(40), 5);
+      setTimeout(() => window.__majProgression?.(100), 10);
+      setTimeout(() => { const f = lire(); f.majInstallee = true; ecrire(f); window.__natifRepondre(id, '{"etat":"installation"}'); }, 30);
+    },
   };
   const fetchOrigine = window.fetch.bind(window);
   window.fetch = async (url, ...reste) => {
@@ -144,6 +157,23 @@ function fauxPont() {
   }, fauxGpx({ debutMs: Date.UTC(2025, 6, 4, 7), nom: 'Reçu', lon: 6 }));
   await page.waitForFunction(() => document.querySelectorAll('a.sortie[data-id]').length === 2, null, { timeout: 30000 });
   verif('fichier reçu par Partager : importé', true);
+
+  // Bouton de mise à jour (Profil)
+  await page.waitForFunction(() => (window.__fauxLire().majVerifs || 0) >= 1, null, { timeout: 15000 }).catch(() => {});
+  verif('démarrage : nouvelle version cherchée une fois', (await page.evaluate(() => window.__fauxLire().majVerifs)) >= 1);
+  await page.goto(URL_APPLI + '#reglages');
+  await page.waitForSelector('#btn-maj', { timeout: 20000 });
+  verif('Profil : version installée de l\'APK affichée', /0\.39\.29 \(build n° 120\)/.test(await page.textContent('#bloc-maj')), await page.textContent('#bloc-maj'));
+  await page.click('#btn-maj');
+  await page.waitForSelector('#btn-maj-installer', { timeout: 10000 });
+  verif('Vérifier : nouvelle version proposée', /0\.39\.30.*build n° 125/.test(await page.textContent('#maj-etat')));
+  await page.click('#btn-maj-installer');
+  await page.waitForFunction(() => /Autorise GOATout/.test(document.querySelector('#maj-texte').textContent), null, { timeout: 10000 });
+  verif('1re installation : autorisation d\'Android expliquée', true);
+  await page.click('#btn-maj-installer');
+  await page.waitForFunction(() => /Mettre à jour/.test(document.querySelector('#maj-texte').textContent), null, { timeout: 10000 });
+  verif('Installer : installateur d\'Android lancé', (await page.evaluate(() => window.__fauxLire().majInstallee)) === true);
+  await page.screenshot({ path: 'tests/captures/apk-mise-a-jour.png' });
 
   verif('aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   await navigateur.close();

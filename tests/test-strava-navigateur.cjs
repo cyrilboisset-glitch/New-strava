@@ -1319,6 +1319,16 @@ async function texteToast(page) {
   });
   verif('nouvelle sortie vélo : vélo par défaut', veloAuto === 'Canyon Endurace', String(veloAuto));
 
+  // Bouton de mise à jour (appli Chrome) : même version sur le serveur -> « dernière version »
+  await page.evaluate(() => { location.hash = '#reglages'; });
+  await page.waitForSelector('#btn-maj', { timeout: 10000 });
+  await page.click('#btn-maj');
+  await page.waitForSelector('#maj-etat .maj-ok', { timeout: 10000 });
+  const versionSw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8').match(/const VERSION = '([0-9.]+)'/)[1];
+  verif('mise à jour : « dernière version » quand le serveur a la même', (await page.textContent('#maj-etat')).includes(`dernière version (${versionSw})`), await page.textContent('#maj-etat'));
+  await page.evaluate(() => { location.hash = ''; });
+  await page.waitForSelector('#accueil:not([hidden])');
+
   // 7. Hors ligne : la liste et le détail (trace, courbes) restent disponibles
   await attendre(page, async () => !!(await navigator.serviceWorker.getRegistration())?.active, null);
   await page.reload();
