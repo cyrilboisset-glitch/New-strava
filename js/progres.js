@@ -6,7 +6,7 @@ import { htmlCourbesAnnees, installerCourbesAnnees, basculerAnnee } from './annu
 import { anneesDepuisLeDebut, ftpDePeriode } from './annuel.js';
 import { toutesLesSorties, lireReglage, ecrireReglage } from './db.js';
 import { familleSortie } from './sortie.js';
-import { UNITES_OBJECTIF, OBJECTIFS_MUSCU, sortiesObjectif, valeurObjectif, anneau, etatAvancement } from './objectifs.js';
+import { UNITES_OBJECTIF, OBJECTIFS_MUSCU, GROUPES_OBJECTIF, sortiesObjectif, valeurObjectif, anneau, etatAvancement } from './objectifs.js';
 import { lireProfil, calculerEffortsManquants, wKg, lireHaussesFtp } from './profil.js';
 import {
   bilanPeriodes, formeFatigue, etatFraicheur, records, CONSTANTE_FORME_J, CONSTANTE_FATIGUE_J,
@@ -64,7 +64,7 @@ function formulaireObjectif(o) {
   const type = o?.type ?? 'distance';
   return `<form class="objectif-form" data-id="${o?.id ?? ''}">
     <label class="champ-ligne"><span>Objectif</span>
-      <select name="type">${Object.entries(TYPES_OBJECTIF).map(([k, t]) => `<option value="${k}"${k === type ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      <select name="type">${GROUPES_OBJECTIF.map(([g, types]) => `<optgroup label="${g}">${types.map((k) => `<option value="${k}"${k === type ? ' selected' : ''}>${TYPES_OBJECTIF[k]}</option>`).join('')}</optgroup>`).join('')}</select></label>
     <label class="champ-ligne"><span>Période</span>
       <select name="periode">${Object.entries(PERIODES_OBJECTIF).map(([k, t]) => `<option value="${k}"${k === (o?.periode ?? 'annee') ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
     <label class="champ-ligne"><span>Valeur à atteindre (<span class="unite-objectif">${UNITES_OBJECTIF[type]}</span>)</span>
@@ -206,9 +206,9 @@ function blocObjectifs(objectifs, toutes, profil, maintenantMs) {
   }).join('');
   return `<section class="carte bloc" id="bloc-objectifs">
     <h2 class="bloc-titre">Mes objectifs</h2>
-    ${lignes ? `<div class="objectifs">${lignes}</div>` : (edition ? '' : '<p class="aide">Aucun objectif pour l\'instant : distance ou dénivelé, séances ou temps de musculation sur la semaine, le mois ou l\'année, ou une FTP à atteindre.</p>')}
+    ${lignes ? `<div class="objectifs">${lignes}</div>` : (edition ? '' : '<p class="aide">Aucun objectif pour l\'instant : distance ou dénivelé, séances ou temps de musculation, distance, dénivelé ou temps avec le chien, sur la semaine, le mois ou l\'année, ou une FTP à atteindre.</p>')}
     ${edition === 'nouveau' ? formulaireObjectif(null) : '<button class="btn secondaire" type="button" data-obj="ajouter">+ Ajouter un objectif</button>'}
-    ${objectifs.length ? '<p class="bloc-note">Sorties vélo dehors (ou séances de musculation ; le vélo virtuel n\'y entre pas) de la semaine (du lundi), du mois ou de l\'année en cours. Arc extérieur : où tu en es (vert en avance, rouge en retard, doré quand l\'objectif est atteint ou dépassé) ; arc bleu : l\'objectif, où tu devrais en être en avançant régulièrement (pour la FTP : de ta FTP du début de la période jusqu\'à l\'objectif).</p>' : ''}
+    ${objectifs.length ? '<p class="bloc-note">Sorties vélo dehors (ou séances de musculation, ou sorties cochées « Avec le chien » et balades du chien ; le vélo virtuel n\'y entre pas) de la semaine (du lundi), du mois ou de l\'année en cours. Arc extérieur : où tu en es (vert en avance, rouge en retard, doré quand l\'objectif est atteint ou dépassé) ; arc bleu : l\'objectif, où tu devrais en être en avançant régulièrement (pour la FTP : de ta FTP du début de la période jusqu\'à l\'objectif).</p>' : ''}
   </section>`;
 }
 

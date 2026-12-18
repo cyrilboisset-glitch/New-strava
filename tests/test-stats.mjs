@@ -111,6 +111,36 @@ const mt = avancementObjectif({ type: 'tempsmuscu', periode: 'semaine', cible: 2
 proche('temps de muscu de la semaine : 65 min = 1,083 h sur 2 h', mt.fait, 65 / 60, 0.001);
 egal('temps de muscu : 54 % de l\'objectif, 1 h attendue à mi-semaine', [Math.round(mt.part * 100), mt.attendu], [54, 1]);
 
+// Avec le chien : marche, rando, course dehors cochées, et les balades du chien
+{
+  const { sortiesObjectif, valeurObjectif } = await import('../js/objectifs.js');
+  const { peutAvoirChien, avecLeChien } = await import('../js/sortie.js');
+  const j = (jour, h = 10) => new Date(2026, 10, jour, h).getTime();
+  const sorties = [
+    { id: 'm', sport: 11, nomSport: 'Marche', avecChien: true, debut: j(2), dureeChronoS: 3600, distanceM: 4500, denivelePosM: 50 },
+    { id: 'r', sport: 17, nomSport: 'Randonnée', avecChien: true, debut: j(3), dureeChronoS: 7200, distanceM: 9000, denivelePosM: 400 },
+    { id: 'b', sport: 11, nomSport: 'Balade du chien', debut: j(4), dureeChronoS: 1800, distanceM: 2000, denivelePosM: 10 },
+    { id: 'c', sport: 1, sousSport: 0, nomSport: 'Course à pied', debut: j(4, 18), dureeChronoS: 1800, distanceM: 6000, denivelePosM: 20 }, // sans le chien
+    { id: 't', sport: 1, sousSport: 1, nomSport: 'Tapis de course', avecChien: true, debut: j(4, 19), dureeChronoS: 1800, distanceM: 5000 }, // tapis : ne compte pas
+    { id: 'v', sport: 2, nomSport: 'Vélo', avecChien: true, debut: j(4, 8), dureeChronoS: 3600, distanceM: 30000, denivelePosM: 300 }, // coche restée après un changement de type
+    { id: 'o', sport: 11, nomSport: 'Marche', avecChien: true, debut: j(28 - 31, 10), dureeChronoS: 3600, distanceM: 5000 }, // octobre
+  ];
+  egal('coche proposée : marche, rando, course, trail ; pas le tapis, le vélo, la muscu',
+    [{ sport: 11 }, { sport: 17 }, { sport: 1, sousSport: 0 }, { sport: 1, sousSport: 3 }, { sport: 1, sousSport: 1 }, { sport: 2 }, { sport: 10, sousSport: 20 }].map(peutAvoirChien),
+    [true, true, true, true, false, false, false]);
+  egal('sorties avec le chien : cochées à pied dehors + balade du chien', sorties.filter(avecLeChien).map((s) => s.id), ['m', 'r', 'b', 'o']);
+  egal('objectif chien : mêmes sorties', sortiesObjectif('chiendistance', sorties).map((s) => s.id), ['m', 'r', 'b', 'o']);
+  const d = avancementObjectif({ type: 'chiendistance', periode: 'semaine', cible: 30 }, sortiesObjectif('chiendistance', sorties), jeudi);
+  egal('distance avec le chien de la semaine : 4,5 + 9 + 2 = 15,5 km sur 30, 15 attendus à mi-semaine', [d.fait, d.attendu, d.reste], [15.5, 15, 14.5]);
+  const dp = avancementObjectif({ type: 'chiendenivele', periode: 'mois', cible: 1000 }, sortiesObjectif('chiendenivele', sorties), jeudi);
+  egal('dénivelé avec le chien du mois : 460 m (pas octobre)', dp.fait, 460);
+  const tp = avancementObjectif({ type: 'chientemps', periode: 'annee', cible: 100 }, sortiesObjectif('chientemps', sorties), jeudi);
+  egal('temps avec le chien de l\'année : 1 + 2 + 0,5 + 1 = 4,5 h', tp.fait, 4.5);
+  egal('valeurs affichées', [valeurObjectif('chiendistance', 15.5), valeurObjectif('chiendenivele', 460), valeurObjectif('chientemps', 4.5)], ['15,5 km', '460 m', '4 h 30']);
+  const c = courbeObjectif({ type: 'chiendistance', periode: 'semaine', cible: 30 }, sortiesObjectif('chiendistance', sorties), jeudi);
+  egal('courbe du chien : cumul 15,5 km, 3 sorties', [c.reel[c.reel.length - 1].v, c.totaux.n], [15.5, 3]);
+}
+
 // Couleur de l'anneau : doré si atteint ou dépassé, vert en avance (ou pile dans le rythme), rouge en retard
 const { etatAvancement } = await import('../js/objectifs.js');
 egal('anneau : retard / avance / pile dans le rythme / atteint', [

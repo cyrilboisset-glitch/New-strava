@@ -2,7 +2,7 @@
 // navigation vers le détail d'une sortie (#sortie=…) et les réglages (#reglages).
 import { modeApk, partagesRecus, surPartageRecu } from './apk.js'; // en premier : définit showDirectoryPicker, etc. dans l'APK
 import { toutesLesSorties, lireReglage, ecrireReglage, viderPartages, versionBase, protegerStockage } from './db.js';
-import { familleSortie, estWorkoutVirtuel, distanceCompteeM, denivelePosCompteM } from './sortie.js';
+import { familleSortie, estWorkoutVirtuel, distanceCompteeM, denivelePosCompteM, avecLeChien } from './sortie.js';
 import { chargeSortie } from './analyse.js';
 import { calculerVitessesManquantes } from './transmission-usage.js';
 import { lireProfil, calculerEstimationsManquantes, calculerEffortsManquants, reglerFtpAuto } from './profil.js';
@@ -28,7 +28,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.28 · Raccourcir une activité';
+export const VERSION_APPLI = '0.39.29 · Avec le chien';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
@@ -82,6 +82,7 @@ function carteSortie(s, profil, nbRecords = 0) {
         <p class="sortie-nom">${echapper(s.nom || s.nomSport)}</p>
         <p class="sortie-date">${majuscule(fmtJour.format(d))} · ${fmtHeure.format(d)}${s.nom ? ` · ${echapper(s.nomSport)}` : ''}</p>
       </div>
+      ${s.avecChien && avecLeChien(s) && familleSortie(s).cle !== 'chien' ? '<span class="nb-photos" aria-label="Avec le chien">🐕</span>' : ''}
       ${s.photos?.length ? `<span class="nb-photos" aria-label="${s.photos.length} photo${s.photos.length > 1 ? 's' : ''}">📷<b>${s.photos.length}</b></span>` : ''}
       ${nbRecords ? coupeRecords(nbRecords) : ''}`;
   // avec un tracé : grande carte, titre posé dessus, puces pour colorer le tracé

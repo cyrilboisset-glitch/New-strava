@@ -998,6 +998,48 @@ async function texteToast(page) {
   await page.click('#btn-retour');
   await page.waitForSelector('#accueil:not([hidden])');
 
+  // Avec le chien : coche sur une course à pied, objectifs du chien (distance de l'année)
+  await page.goto(URL_APPLI + '#sortie=strava-333');
+  await page.waitForSelector('#coche-chien');
+  verif('chien : coche proposée sur une course à pied, décochée', !(await page.isChecked('#coche-chien')));
+  await page.check('#coche-chien');
+  await page.waitForFunction(async () => (await (await import('./js/db.js')).lireSortie('strava-333')).avecChien === true);
+  verif('chien : coche enregistrée, message', /chien/.test(await texteToast(page)));
+  await page.screenshot({ path: path.join(CAPTURES, 'detail-chien.png'), clip: { x: 0, y: 0, width: 390, height: 330 } });
+  // une randonnée avec le chien cette année (retirée après), puis l'objectif dans Progrès
+  await page.evaluate(async () => {
+    const db = await import('./js/db.js');
+    await db.enregistrerSortie({ id: 'tmp-chien', nomFichier: null, source: 'manuel', sansTrace: true, debut: Date.now() - 3600000, sport: 17, sousSport: 0, nomSport: 'Randonnée', dureeChronoS: 5400, distanceM: 7300, denivelePosM: 250, avecChien: true }, null, null);
+  });
+  await page.goto(URL_APPLI + '#progres');
+  await page.waitForSelector('#bloc-objectifs');
+  await page.click('[data-obj="ajouter"]');
+  const groupes = await page.$$eval('.objectif-form select[name="type"] optgroup', (g) => g.map((x) => x.label));
+  verif('objectifs : groupes Vélo, Musculation, Avec le chien', groupes.length === 3 && groupes[2].startsWith('Avec le chien'), JSON.stringify(groupes));
+  await page.selectOption('.objectif-form select[name="type"]', 'chiendistance');
+  verif('objectif chien : unité km', (await page.textContent('.objectif-form .unite-objectif')) === 'km');
+  await page.selectOption('.objectif-form select[name="periode"]', 'annee');
+  await page.fill('.objectif-form input[name="cible"]', '1000');
+  await page.click('.objectif-form button[type="submit"]');
+  await page.waitForFunction(() => [...document.querySelectorAll('#bloc-objectifs .objectif-nom')].some((e) => e.textContent.includes('avec le chien')));
+  const attenduChien = await page.evaluate(async () => {
+    const { avecLeChien } = await import('./js/sortie.js');
+    const a = new Date().getFullYear();
+    return (await (await import('./js/db.js')).toutesLesSorties()).filter((s) => avecLeChien(s) && new Date(s.debut).getFullYear() === a).reduce((t, s) => t + (s.distanceM ?? 0), 0) / 1000;
+  });
+  const txtChien = await page.$$eval('#bloc-objectifs .objectif', (l) => l.find((o) => o.textContent.includes('avec le chien')).textContent.replace(/\s+/g, ' '));
+  verif('objectif chien : distance des sorties avec le chien de l\'année', attenduChien >= 7.3 && txtChien.includes(`Fait : ${attenduChien.toFixed(1).replace('.', ',')} km`), `${attenduChien} / ${txtChien}`);
+  await page.screenshot({ path: path.join(CAPTURES, 'objectif-chien.png'), fullPage: false });
+  // nettoyage : objectif, sortie temporaire, coche
+  await page.evaluate(async () => {
+    const db = await import('./js/db.js');
+    await db.supprimerSortie('tmp-chien');
+    await db.ecrireReglage('objectifs', ((await db.lireReglage('objectifs')) ?? []).filter((o) => o.type !== 'chiendistance'));
+    await db.completerSortie('strava-333', () => ({ avecChien: null }));
+  });
+  await page.goto(URL_APPLI);
+  await page.waitForSelector('#accueil:not([hidden])');
+
   // Détail en thème clair
   const pageClaire = await ctx.newPage();
   await pageClaire.emulateMedia({ colorScheme: 'light' });

@@ -71,6 +71,16 @@ export function familleSortie(s) {
   return { cle: `autre-${nom}`, nom };
 }
 
+// Avec le chien : une coche sur les sorties à pied dehors (marche, randonnée, course, trail ; pas le tapis ni
+// la course virtuelle, sous-sport 1). Une « Balade du chien » compte toujours. Si le type change pour un
+// sport qui n'est plus à pied, la coche reste gardée mais ne compte plus.
+export function peutAvoirChien(s) {
+  const c = familleSortie(s).cle;
+  return c === 'chien' || c === 'sport-11' || c === 'sport-17' || (c === 'sport-1' && s.sousSport !== 1);
+}
+/** La sortie compte-t-elle pour les objectifs « avec le chien » ? */
+export const avecLeChien = (s) => familleSortie(s).cle === 'chien' || (s.avecChien === true && peutAvoirChien(s));
+
 // Identifiant stable : numéro de série du compteur + heure de création du
 // fichier. Le même fichier trouvé deux fois (deux zips successifs) garde
 // le même identifiant : pas de doublon.

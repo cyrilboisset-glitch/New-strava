@@ -12,7 +12,7 @@ import { estimationPossible } from './puissance-estimee.js';
 import { memeParcoursQue } from './parcours.js';
 import { toutesLesSorties } from './db.js';
 import { htmlChoixVelo } from './velos.js';
-import { familleSortie, estVirtuel, modeVirtuel, estWorkoutVirtuel, champsChangementType, memeType } from './sortie.js';
+import { familleSortie, estVirtuel, modeVirtuel, estWorkoutVirtuel, champsChangementType, memeType, peutAvoirChien } from './sortie.js';
 import { typesProposes } from './strava.js';
 import { htmlBlocCourse } from './course-ui.js';
 import { nombre, km, duree, chrono, echapper, majuscule, fmtJourLong, fmtHeure, fmtDate as fmtDateLongue, htmlRepli, suivreReplis } from './format.js';
@@ -684,6 +684,23 @@ function htmlTypeSortie(s) {
   </div>`;
 }
 
+// Coche « Avec le chien » des sorties à pied dehors (une Balade du chien compte toujours : pas de coche)
+function htmlCocheChien(s) {
+  if (!peutAvoirChien(s) || familleSortie(s).cle === 'chien') return '';
+  return `<label class="coche-chien"><input type="checkbox" id="coche-chien"${s.avecChien ? ' checked' : ''}> <span aria-hidden="true">🐕</span> Avec le chien</label>`;
+}
+
+function installerCocheChien(page, s, toast) {
+  page.querySelector('#coche-chien')?.addEventListener('change', async (e) => {
+    const oui = e.target.checked;
+    try {
+      await completerSortie(s.id, () => ({ avecChien: oui || null }));
+      s.avecChien = oui || null;
+      toast(oui ? 'Sortie avec le chien : comptée dans les objectifs du chien.' : 'Sortie sans le chien.');
+    } catch (err) { e.target.checked = !oui; toast(`Non enregistré : ${err.message}`); }
+  });
+}
+
 function installerTypeSortie(page, s, rafraichir, toast) {
   const zone = page.querySelector('#type-sortie');
   if (!zone) return;
@@ -843,6 +860,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
     ${familleSortie(s).cle === 'sport-2' || s.veloId ? htmlChoixVelo(velos, s) : ''}
     ${estVirtuel(s) ? htmlModeVirtuel(s) : ''}
     ${s.source !== 'manuel' ? htmlTypeSortie(s) : ''}
+    ${htmlCocheChien(s)}
     ${fichier ? htmlBoutonRognage(s, pts.length) : ''}
     ${s.source === 'manuel' ? '<div class="saisie-actions"><button class="btn secondaire petit" type="button" id="modifier-saisie">✎ Modifier cette activité</button></div>' : ''}
     <div class="partage-sortie">${htmlBoutonImage()}${htmlBoutonMontage()}</div>
@@ -978,6 +996,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   }
   // Vélo virtuel : workout (temps seulement) ou parcours réel (segments comptés, avec ★)
   installerTypeSortie(page, s, () => afficherDetail(page, id, toast), toast);
+  installerCocheChien(page, s, toast);
   page.querySelector('#btn-rognage')?.addEventListener('click', () => ouvrirRognage({ s, fichier, toast, apres: () => afficherDetail(page, id, toast) }));
   page.querySelector('#modifier-saisie')?.addEventListener('click', () => ouvrirSaisie({
     sortie: s, toast,

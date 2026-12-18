@@ -505,6 +505,9 @@ body.sous-page .barre { justify-content: flex-start; gap: 12px; }
 .type-sortie { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 8px 0 0; font-size: 14px; color: var(--texte-2); }
 .type-sortie-nom { font-weight: 700; color: var(--texte); }
 .type-sortie-origine { font-size: 13px; }
+/* Coche « Avec le chien » du détail (sorties à pied dehors) */
+.coche-chien { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 2px 0 0; font-size: 15px; font-weight: 600; color: var(--texte); cursor: pointer; }
+.coche-chien input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
 .lien-type { background: none; border: 0; padding: 4px 0; color: var(--accent-trait); font: inherit; font-weight: 600; cursor: pointer; }
 .changer-type { flex: 1 1 100%; padding: 12px; border-radius: 14px; background: var(--surface-2); }
 .changer-type .saisie-actions { display: flex; flex-wrap: wrap; gap: 8px; }
