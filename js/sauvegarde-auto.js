@@ -71,6 +71,7 @@ export function signatureAnnee(sorties) {
     s.rognage ? `${s.rognage.debutMs}-${s.rognage.finMs}` : '',
     // ajouté seulement quand la coche est mise : les signatures des années déjà écrites ne changent pas
     ...(s.avecChien ? ['chien'] : []),
+    ...(s.parcoursMain ? [`trace:${JSON.stringify(s.parcoursMain)}`] : []),
   ].join('|')).sort();
   return `${sorties.length}-${empreinte(lignes.join('\n'))}`;
 }
