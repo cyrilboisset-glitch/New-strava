@@ -61,5 +61,5 @@ export function estimerPuissance(pts, poidsKg, modele = MODELE) {
 /** Peut-on estimer ? Sortie vélo dehors (pas home trainer ni virtuel), avec GPS. */
 export function estimationPossible(s) {
   return (s.sport === 2 || s.sport === 21) && s.sousSport !== 6 && s.sousSport !== 58
-    && !s.puissanceMoyW && !s.sansTrace && (s.trace?.length ?? 0) > 1;
+    && !s.puissanceMoyW && !s.sansTrace && !s.traceDessinee && (s.trace?.length ?? 0) > 1;
 }

@@ -1932,6 +1932,100 @@ async function texteToast(page) {
   const reste = await page.evaluate(async () => (await (await import('./js/db.js')).toutesLesSorties()).filter((x) => x.source === 'manuel').length);
   verif('suppression : l\'activité saisie à la main a disparu', reste === 0, String(reste));
 
+  // Activité saisie à la main avec un parcours tracé sur la carte (distance exacte, temps réparti)
+  await page.evaluate(() => { location.hash = ''; });
+  await page.waitForSelector('#accueil:not([hidden])');
+  await page.waitForFunction(() => !document.documentElement.dataset.transition);
+  await page.click('#btn-menu-synchro');
+  await page.waitForSelector('#menu-synchro.ouvert');
+  await page.click('#btn-ajout-manuel');
+  await page.waitForSelector('#dialogue-saisie[open] form');
+  await page.selectOption('#dialogue-saisie select[name="type"]', { label: 'Musculation' });
+  verif('tracé : pas proposé pour la musculation', await page.isHidden('#dialogue-saisie [data-bloc-parcours]'));
+  await page.selectOption('#dialogue-saisie select[name="type"]', { label: 'Randonnée' });
+  verif('tracé : proposé pour la randonnée', await page.isVisible('#dialogue-saisie [data-a="tracer"]'));
+  const nbBRouterAvant = demandesBRouter.length;
+  await page.click('#dialogue-saisie [data-a="tracer"]');
+  await page.waitForSelector('.trace-main .trace-main-carte.leaflet-container');
+  verif('tracé : écran de la carte ouvert, fenêtre de saisie fermée le temps du tracé', !(await page.$('#dialogue-saisie[open]')));
+  verif('tracé : « Valider » impossible sans points', await page.isDisabled('.trace-main [data-a="valider"]'));
+  const boite = await page.locator('.trace-main-carte').boundingBox();
+  for (const [fx, fy] of [[0.3, 0.7], [0.55, 0.35], [0.75, 0.6]]) {
+    await page.mouse.click(boite.x + boite.width * fx, boite.y + boite.height * fy);
+    await page.waitForTimeout(120);
+  }
+  await page.waitForFunction(() => !document.querySelector('.trace-main [data-a="valider"]').disabled, null, { timeout: 10000 });
+  verif('tracé : 3 points placés sur la carte', (await page.$$('.trace-main-point')).length === 3);
+  verif('tracé : itinéraire demandé à BRouter avec le profil à pied', demandesBRouter.slice(nbBRouterAvant).includes('hiking-mountain'), JSON.stringify(demandesBRouter.slice(nbBRouterAvant)));
+  const chiffresTrace = (await page.textContent('.trace-main .rognage-chiffres')).replace(/\s+/g, ' ');
+  verif('tracé : distance et D+ affichés', /\d+,\d\s*km/.test(chiffresTrace) && /m D\+/.test(chiffresTrace), chiffresTrace);
+  await page.screenshot({ path: path.join(CAPTURES, 'saisie-trace-carte.png') });
+  // retirer le dernier point puis le remettre en touchant un point placé
+  await page.click('.trace-main [data-a="annuler-point"]');
+  await page.waitForFunction(() => document.querySelectorAll('.trace-main-point').length === 2);
+  await page.mouse.click(boite.x + boite.width * 0.75, boite.y + boite.height * 0.6);
+  await page.waitForFunction(() => document.querySelectorAll('.trace-main-point').length === 3 && !document.querySelector('.trace-main [data-a="valider"]').disabled, null, { timeout: 10000 });
+  verif('tracé : dernier point retiré puis remis', true);
+  await page.click('.trace-main [data-a="valider"]');
+  await page.waitForSelector('#dialogue-saisie[open] form');
+  const kmSaisie = await page.inputValue('#dialogue-saisie input[name="km"]');
+  verif('tracé validé : fenêtre rouverte, distance remplie et non modifiable', Number(kmSaisie) > 0 && await page.$eval('#dialogue-saisie input[name="km"]', (e) => e.readOnly)
+    && (await page.textContent('#dialogue-saisie [data-parcours-info]')).includes('Parcours tracé'), kmSaisie);
+  verif('tracé validé : bouton « Modifier le tracé »', (await page.textContent('#dialogue-saisie [data-a="tracer"]')).includes('Modifier le tracé'));
+  await page.fill('#dialogue-saisie input[name="nom"]', 'Rando tracée');
+  await page.fill('#dialogue-saisie input[name="jour"]', '2026-04-18');
+  await page.fill('#dialogue-saisie input[name="heure"]', '09:00');
+  await page.fill('#dialogue-saisie input[name="h"]', '1');
+  await page.fill('#dialogue-saisie input[name="min"]', '0');
+  await page.screenshot({ path: path.join(CAPTURES, 'saisie-trace-formulaire.png') });
+  await page.click('#dialogue-saisie button[type="submit"]');
+  await page.waitForFunction(() => !document.querySelector('#dialogue-saisie[open]'));
+  const lireTracee = () => page.evaluate(async () => {
+    const db = await import('./js/db.js');
+    const { decoderFichier } = await import('./js/fichier.js');
+    const s = (await db.toutesLesSorties()).find((x) => x.nom === 'Rando tracée');
+    if (!s) return null;
+    const f = await db.lireFichier(s.id);
+    const recs = f ? (await decoderFichier(f)).records : [];
+    return {
+      id: s.id, sansTrace: s.sansTrace, traceDessinee: s.traceDessinee, distanceM: s.distanceM, denivelePosM: s.denivelePosM, trace: s.trace.length,
+      profil: s.parcoursMain?.profil, points: s.parcoursMain?.points.length, format: f?.format, nbRecs: recs.length, debut: s.debut,
+      t0: recs[0]?.horodatage.getTime(), tFin: recs.at(-1)?.horodatage.getTime(),
+    };
+  });
+  let tracee = await lireTracee();
+  verif('enregistrée : trace tracée à la main, distance du tracé, fichier GPX', tracee && !tracee.sansTrace && tracee.traceDessinee && Math.abs(tracee.distanceM - Number(kmSaisie) * 1000) < 10
+    && tracee.format === 'gpx' && tracee.nbRecs > 3 && tracee.trace > 3 && tracee.profil === 'hiking-mountain' && tracee.points === 3 && tracee.denivelePosM > 0, JSON.stringify(tracee));
+  verif('enregistrée : GPX du départ à l\'arrivée en 1 h', tracee.t0 === tracee.debut && tracee.tFin - tracee.t0 === 3600000, JSON.stringify(tracee));
+  await page.evaluate((id) => { location.hash = `#sortie=${id}`; }, tracee.id);
+  await page.waitForSelector('#modifier-saisie');
+  await page.waitForSelector('#carte-parcours path.leaflet-interactive', { timeout: 10000 });
+  verif('détail : carte avec le parcours tracé et note', (await page.textContent('#page-detail')).includes('Parcours tracé à la main'));
+  verif('détail : pas de « Raccourcir » sur une activité saisie à la main', !(await page.$('#btn-rognage')));
+  await page.screenshot({ path: path.join(CAPTURES, 'saisie-trace-detail.png') });
+  // modification : nouvelle durée -> heures du GPX refaites ; le parcours est relu
+  await page.click('#modifier-saisie');
+  await page.waitForSelector('#dialogue-saisie[open] form');
+  verif('modification : parcours relu (info, distance non modifiable)', (await page.textContent('#dialogue-saisie [data-parcours-info]')).includes('Parcours tracé') && await page.$eval('#dialogue-saisie input[name="km"]', (e) => e.readOnly));
+  await page.fill('#dialogue-saisie input[name="min"]', '30');
+  await page.click('#dialogue-saisie button[type="submit"]');
+  await page.waitForFunction(() => !document.querySelector('#dialogue-saisie[open]'));
+  tracee = await lireTracee();
+  verif('modification : GPX refait sur 1 h 30', tracee.tFin - tracee.t0 === 5400000, JSON.stringify(tracee));
+  // retirer le parcours : redevient une activité sans trace, fichier effacé
+  await page.waitForSelector('#modifier-saisie');
+  await page.click('#modifier-saisie');
+  await page.waitForSelector('#dialogue-saisie[open] form');
+  await page.click('#dialogue-saisie [data-a="retirer-parcours"]');
+  verif('retirer le parcours : distance de nouveau modifiable', !(await page.$eval('#dialogue-saisie input[name="km"]', (e) => e.readOnly)));
+  await page.click('#dialogue-saisie button[type="submit"]');
+  await page.waitForFunction(() => !document.querySelector('#dialogue-saisie[open]'));
+  tracee = await lireTracee();
+  verif('parcours retiré : sans trace ni fichier', tracee.sansTrace && !tracee.traceDessinee && !tracee.format && tracee.trace === 0, JSON.stringify(tracee));
+  await page.evaluate(async (id) => { await (await import('./js/db.js')).supprimerSortie(id); }, tracee.id);
+  await page.evaluate(() => { location.hash = ''; });
+  await page.waitForSelector('#accueil:not([hidden])');
+
 
   // ---- Photos d'une sortie : ajout (réduites, placées par l'EXIF), carte, visionneuse, partage, sauvegarde ----
   // une sortie avec trace et fichier d'origine (la base a changé au fil des essais)

@@ -225,7 +225,8 @@ export function mettreAJourPassages(progression = () => {}) {
     const velo = (s) => familleSortie(s).cle === 'sport-2';
     // Pas de segments pour un workout virtuel ; sur un parcours virtuel, les segments existants sont
     // retrouvés (passages marqués ★) mais aucune montée ni aucun sprint n'est détecté
-    const aFaire = (s) => s.trace?.length > 1 && !estWorkoutVirtuel(s)
+    // ni sur un parcours tracé à la main : ses heures de passage sont réparties, pas mesurées
+    const aFaire = (s) => s.trace?.length > 1 && !estWorkoutVirtuel(s) && !s.traceDessinee
       && ((s.segmentsVus ?? -1) < analyse.compteur || (velo(s) && s.segmentsAuto !== VERSION_AUTO));
 
     // Nettoyage : passages des workouts virtuels (sorties d'avant cette règle) et segments automatiques

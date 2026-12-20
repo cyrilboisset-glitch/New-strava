@@ -838,6 +838,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
     charge.source === 'appli' ? `IF et TSS calculés par l'appli avec ta FTP de ${profil.ftpW} W.` : '',
     estimee ? `Pas de capteur de puissance : puissance estimée avec la vitesse, la pente et ta masse (${profil.poidsKg} kg + 8 kg de vélo, CdA 0,32, Crr 0,004), sans vent. Écart possible d'environ 20 % ; pas comptée dans les records.` : '',
     s.source === 'manuel' ? 'Activité saisie à la main : les chiffres sont ceux que tu as donnés' + (s.puissanceMoyW ? ' (sans points, la puissance normalisée est prise égale à la moyenne).' : '.') : '',
+    s.traceDessinee ? 'Parcours tracé à la main : distance et dénivelé calculés sur le tracé, temps réparti régulièrement le long du parcours (même vitesse partout, pas de segments).' : '',
     s.sansTrace && s.source !== 'manuel' ? 'Sans trace (saisie à la main sur Strava ou fichier inutilisable) : chiffres repris de Strava.' : '',
     s.format === 'gpx' || s.format === 'tcx'
       ? `Fichier ${s.format.toUpperCase()}${s.source === 'strava' ? ' de Strava' : ''} : chiffres calculés depuis les points.` : '',

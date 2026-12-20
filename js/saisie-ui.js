@@ -1,11 +1,14 @@
 // Fenêtre « Ajouter une activité » : saisie à la main d'une activité sans fichier, et modification /
 // suppression d'une activité saisie à la main (depuis son détail).
-import { enregistrerSortie, supprimerSortie } from './db.js';
+import { enregistrerSortie, supprimerSortie, lireFichier, effacerFichier } from './db.js';
 import { typesProposes } from './strava.js';
 import { familleSortie, estVirtuel } from './sortie.js';
 import { idSaisie, validerSaisie, resumerSaisie } from './saisie.js';
 import { lireVelos } from './profil.js';
 import { echapper } from './format.js';
+import { lireGpxParcours } from './routage.js';
+import { peutTracer, profilParDefaut, champsParcours, gpxActivite, texteParcours } from './trace-main.js';
+import { ouvrirTraceMain } from './trace-main-ui.js';
 
 const deuxChiffres = (n) => String(n).padStart(2, '0');
 const jourLocal = (d) => `${d.getFullYear()}-${deuxChiffres(d.getMonth() + 1)}-${deuxChiffres(d.getDate())}`;
@@ -59,10 +62,18 @@ export async function ouvrirSaisie({ sortie = null, toast, apres = () => {} }) {
   const duree = sortie?.dureeChronoS ?? 0;
   const { indexType, autre } = indexDuType(types, sortie);
   const valeur = (v) => (v == null ? '' : v);
+  // parcours tracé à la main : { points, profil, coords } ; relu depuis le GPX gardé avec la sortie
+  let parcours = null;
+  if (sortie?.parcoursMain) {
+    try {
+      const f = await lireFichier(sortie.id);
+      if (f) parcours = { ...sortie.parcoursMain, coords: lireGpxParcours(new TextDecoder().decode(f.octets)).coords };
+    } catch (e) { console.warn('Parcours tracé illisible', e); }
+  }
   dialogue.innerHTML = `
   <form class="saisie-form" method="dialog" novalidate>
     <h2 class="bloc-titre">${sortie ? 'Modifier l\'activité' : 'Ajouter une activité'}</h2>
-    <p class="aide">Sans fichier : tu donnes toi-même les chiffres. Seuls le type, la date et la durée sont obligatoires.</p>
+    <p class="aide">Sans fichier : tu donnes toi-même les chiffres, ou tu traces le parcours sur la carte pour avoir la distance exacte. Seuls le type, la date et la durée sont obligatoires.</p>
     <label class="champ-ligne"><span>Type d'activité</span>
       <select name="type">
         ${htmlOptionsType(types, indexType, autre)}
@@ -72,6 +83,13 @@ export async function ouvrirSaisie({ sortie = null, toast, apres = () => {} }) {
     <div class="saisie-ligne">
       <label class="champ-ligne"><span>Date</span><input name="jour" type="date" required value="${jourLocal(d)}"></label>
       <label class="champ-ligne"><span>Heure de début</span><input name="heure" type="time" required value="${heureLocale(d)}"></label>
+    </div>
+    <div class="saisie-parcours" data-bloc-parcours>
+      <p class="saisie-parcours-info" data-parcours-info></p>
+      <div class="saisie-parcours-actions">
+        <button class="btn secondaire" type="button" data-a="tracer">🗺 Tracer le parcours sur la carte</button>
+        <button class="btn secondaire petit" type="button" data-a="retirer-parcours" hidden>Retirer le parcours</button>
+      </div>
     </div>
     <div class="saisie-ligne saisie-duree">
       <label class="champ-ligne"><span>Durée : heures</span><input name="h" type="number" inputmode="numeric" min="0" max="300" step="1" value="${Math.floor(duree / 3600) || ''}"></label>
@@ -105,6 +123,28 @@ export async function ouvrirSaisie({ sortie = null, toast, apres = () => {} }) {
     const fam = familleSortie(t).cle;
     f.querySelector('[data-velo]').hidden = !(velos.length && (fam === 'sport-2' || fam === 'velo-virtuel'));
     f.querySelector('[data-note-virtuel]').hidden = !estVirtuel(t) || sortie?.modeVirtuel === 'parcours';
+    f.querySelector('[data-bloc-parcours]').hidden = !peutTracer(t);
+    majParcours();
+  };
+  // distance et dénivelé pris sur le tracé (non modifiables tant qu'il y a un parcours)
+  const parcoursUtilise = () => parcours && !f.querySelector('[data-bloc-parcours]').hidden;
+  const majParcours = () => {
+    const actif = parcoursUtilise();
+    const info = f.querySelector('[data-parcours-info]');
+    if (actif) {
+      const { distanceM, denivelePosM } = champsParcours(parcours);
+      f.km.value = (distanceM / 1000).toFixed(2);
+      if (denivelePosM != null) f.dplus.value = denivelePosM;
+      info.textContent = `Parcours tracé : ${texteParcours(distanceM, denivelePosM)}. Distance${denivelePosM != null ? ' et dénivelé calculés' : ' calculée'} sur le tracé ; le temps est réparti régulièrement le long du parcours.`;
+      f.dplus.readOnly = denivelePosM != null;
+    } else {
+      info.textContent = parcours ? 'Ce type d\'activité n\'a pas de parcours : le tracé ne sera pas gardé.' : '';
+      f.dplus.readOnly = false;
+    }
+    info.hidden = !info.textContent;
+    f.km.readOnly = actif;
+    f.querySelector('[data-a="tracer"]').textContent = parcours ? '🗺 Modifier le tracé' : '🗺 Tracer le parcours sur la carte';
+    f.querySelector('[data-a="retirer-parcours"]').hidden = !parcours;
   };
   f.type.addEventListener('change', majType);
   majType();
@@ -112,6 +152,16 @@ export async function ouvrirSaisie({ sortie = null, toast, apres = () => {} }) {
   f.addEventListener('click', async (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'annuler') fermer();
+    else if (a === 'tracer') {
+      // l'écran de tracé passe devant : la fenêtre est fermée le temps du tracé (son contenu reste)
+      dialogue.close();
+      const r = await ouvrirTraceMain({ parcours, profil: profilParDefaut(typeChoisi()), toast });
+      dialogue.showModal();
+      if (r) { parcours = r; majParcours(); }
+    } else if (a === 'retirer-parcours') {
+      parcours = null;
+      majParcours();
+    }
     else if (a === 'supprimer') {
       if (!confirm('Supprimer cette activité ? Cette action ne peut pas être annulée.')) return;
       await supprimerSortie(sortie.id);
@@ -132,15 +182,28 @@ export async function ouvrirSaisie({ sortie = null, toast, apres = () => {} }) {
     };
     const erreurs = validerSaisie(champs);
     if (erreurs.length) { montrerErreurs(erreurs); return; }
-    const resume = resumerSaisie({
-      ...champs, id: sortie?.id ?? idSaisie(), nom: f.nom.value, type: t,
-      veloId: f.querySelector('[data-velo]').hidden ? null : f.velo.value || null,
-    });
+    const avecParcours = parcoursUtilise();
+    const resume = {
+      ...resumerSaisie({
+        ...champs, id: sortie?.id ?? idSaisie(), nom: f.nom.value, type: t,
+        veloId: f.querySelector('[data-velo]').hidden ? null : f.velo.value || null,
+      }),
+      ...(avecParcours ? champsParcours(parcours) : {}),
+    };
+    if (avecParcours) resume.vitesseMoyMs = resume.distanceM / dureeS;
     // en modification, on garde ce que l'appli a ajouté depuis (mode virtuel, muscles…)
     const complet = sortie ? { ...sortie, ...resume, nom: resume.nom } : resume;
     if (!resume.veloId) delete complet.veloId;
+    if (!avecParcours) { delete complet.parcoursMain; delete complet.traceDessinee; }
     try {
-      await enregistrerSortie(complet, null, null);
+      if (avecParcours) {
+        // le parcours devient le fichier GPX de la sortie (heures réparties sur la durée saisie)
+        const gpx = gpxActivite(resume.nom || t.nomSport, parcours.coords, debutMs, dureeS, { velo: familleSortie(t).cle === 'sport-2' });
+        await enregistrerSortie(complet, new TextEncoder().encode(gpx), { format: 'gpx', gzip: false });
+      } else {
+        await enregistrerSortie(complet, null, null);
+        if (sortie?.parcoursMain) await effacerFichier(sortie.id); // parcours retiré
+      }
     } catch (err) { console.error(err); montrerErreurs(['Enregistrement impossible.']); return; }
     fermer();
     toast(sortie ? 'Activité modifiée.' : 'Activité ajoutée.');
