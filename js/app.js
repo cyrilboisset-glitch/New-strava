@@ -29,7 +29,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.31 · Parcours tracé à la main';
+export const VERSION_APPLI = '0.39.32 · Rallonger une sortie à pied';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));

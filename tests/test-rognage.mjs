@@ -2,6 +2,7 @@
 // Lancer : node tests/test-rognage.mjs
 import {
   rognerRecords, appliquerRognage, champsRognage, champsActiviteComplete, indicesRognage, cumulsPoints, apercuRognage, indicePlusProche, resumeOrigine,
+  recordsRognes, vitesseMesuree, recalerAltitudes,
 } from '../js/rognage.js';
 
 let echecs = 0;
@@ -78,6 +79,34 @@ egal('aperçu sans distance dans le fichier : calculée par le GPS (≈ 1 500 m)
 // Repère déplacé sur la carte : point le plus proche, dans les bornes
 egal('point le plus proche', indicePlusProche(records, records[25].lat + 0.00001, 5.7), 25);
 egal('point le plus proche, borné (le départ reste avant l\'arrivée)', indicePlusProche(records, records[50].lat, 5.7, 0, 39), 39);
+
+// Rallonger : morceau tracé à la main avant le départ (600 m plein sud jusqu'au 1er point) et après l'arrivée (250 m)
+const M = 111195; // m par degré, comme routage.js
+const ajoutDebut = { points: [[45 - 600 / M, 5.7]], coords: [[45 - 600 / M, 5.7, 190], [45 - 300 / M, 5.7, 195], [45, 5.7, 200]], profil: 'hiking-mountain' };
+const latFin = records[60].lat;
+const ajoutFin = { points: [[latFin + 250 / M, 5.7]], coords: [[latFin, 5.7, 260], [latFin + 250 / M, 5.7, 262]], profil: 'droit' };
+egal('vitesse moyenne mesurée sur la partie gardée (5 m/s)', Math.round(vitesseMesuree(records, T0, T0 + 600000) * 100) / 100, 5);
+const ral = champsRognage(sortie, records, 0, 60, { ajoutDebut, ajoutFin });
+egal('rallonger : morceaux gardés avec distance, vitesse et temps (600 m et 250 m à 5 m/s)',
+  [ral.rognage.ajoutDebut.distanceM, ral.rognage.ajoutDebut.dureeS, ral.rognage.ajoutFin.distanceM, ral.rognage.ajoutFin.dureeS, ral.rognage.ajoutDebut.vitesseMs],
+  [600, 120, 250, 50, 5]);
+egal('rallonger : départ avancé, distance et durée allongées', [ral.debut, Math.round(ral.distanceM), ral.dureeTotaleS, ral.rognage.debutMs], [T0 - 120000, 3850, 770, T0]);
+egal('rallonger : calories au prorata du temps (plus de temps = plus de calories)', ral.calories, Math.round(300 * 770 / 600));
+egal('rallonger : résumé d\'origine gardé', ral.rognage.avant.distanceM, 3000);
+const lu2 = appliquerRognage({ records, tours: [], evenements: [] }, ral.rognage);
+const ajoutes = lu2.records.filter((p) => p.ajoute);
+egal('rallonger : points ajoutés (2 avant, 1 après) avec heures et distance du fichier décalée',
+  [ajoutes.length, +lu2.records[0].horodatage, lu2.records[0].distanceM, Math.round(lu2.records[2].distanceM), Math.round(lu2.records.at(-1).distanceM), +lu2.records.at(-1).horodatage],
+  [3, T0 - 120000, 0, 600, 3850, T0 + 650000]);
+egal('rallonger : heures dans l\'ordre', lu2.records.every((p, i) => !i || p.horodatage > lu2.records[i - 1].horodatage), true);
+egal('rallonger + raccourcir : le morceau se raccorde au nouveau départ', (() => {
+  const c = champsRognage(sortie, records, 10, 40, { ajoutDebut: { ...ajoutDebut, coords: [[records[10].lat - 500 / M, 5.7], [records[10].lat, 5.7]] } });
+  return [c.debut, Math.round(c.distanceM), c.rognage.ajoutDebut.dureeS];
+})(), [T0, 2000, 100]);
+egal('rallonger : sans morceau valide, tout garder = activité complète', champsRognage(s2, records, 0, 60, { ajoutDebut: { points: [], coords: [[45, 5.7]] } }).rognage, null);
+egal('altitudes recalées sur la jonction (début)', recalerAltitudes([[1, 1, 100], [2, 2, 110]], 104, 'debut').map((c) => c[2]), [94, 104]);
+egal('altitudes recalées sur la jonction (fin)', recalerAltitudes([[1, 1, 100], [2, 2, 110]], 104, 'fin').map((c) => c[2]), [104, 114]);
+egal('sans ajout : recordsRognes = rognerRecords', recordsRognes(records, r).length, 31);
 
 console.log(`\n${echecs} échec(s)`);
 process.exit(echecs ? 1 : 0);

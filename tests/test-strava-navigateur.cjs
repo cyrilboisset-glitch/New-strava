@@ -2223,6 +2223,71 @@ async function texteToast(page) {
   const remise = await page.evaluate(async (id) => { const s = await (await import('./js/db.js')).lireSortie(id); return { distanceM: s.distanceM, debut: s.debut, rognage: s.rognage ?? null }; }, idRog);
   verif('raccourcir : activité complète remise', remise.rognage === null && remise.distanceM === avantRog.distanceM && remise.debut === avantRog.debut, JSON.stringify(remise));
 
+  // ---- Rallonger une sortie à pied : points ajoutés avant le départ enregistré, temps à la vitesse moyenne ----
+  // les fausses données n'ont pas de sortie à pied avec fichier ici : la sortie raccourcie devient une marche le temps du test
+  const typeRog = await page.evaluate(async (id) => {
+    const db = await import('./js/db.js'); const s = await db.lireSortie(id);
+    const avant = { sport: s.sport, sousSport: s.sousSport, nomSport: s.nomSport, veloId: s.veloId ?? null };
+    await db.completerSortie(id, () => ({ sport: 11, sousSport: 0, nomSport: 'Marche', veloId: null }));
+    return avant;
+  }, idRog);
+  const idPied = idRog;
+  await page.reload(); // la page du détail de cette sortie est encore ouverte : la relire avec son nouveau type
+  if (idPied) {
+    const avantPied = await page.evaluate(async (id) => { const s = await (await import('./js/db.js')).lireSortie(id); return { distanceM: s.distanceM, debut: s.debut, dureeTotaleS: s.dureeTotaleS, v: s.vitesseMoyMs }; }, idPied);
+    await page.goto(URL_APPLI + '#sortie=' + encodeURIComponent(idPied));
+    await page.waitForSelector('#btn-rognage');
+    verif('rallonger : bouton « Raccourcir ou rallonger » sur une sortie à pied', /Raccourcir ou rallonger/.test(await page.textContent('#btn-rognage')));
+    await page.click('#btn-rognage');
+    await page.waitForSelector('.rognage .rognage-rallonge [data-a="mode-debut"]');
+    verif('rallonger : outils cachés tant qu\'aucun côté n\'est choisi', await page.isHidden('.rognage .rognage-rallonge-outils'));
+    await page.click('.rognage [data-a="mode-debut"]');
+    verif('rallonger : « Avant le départ » choisi, outils visibles', (await page.getAttribute('.rognage [data-a="mode-debut"]', 'aria-pressed')) === 'true' && await page.isVisible('.rognage .rognage-rallonge-outils'));
+    const nbBR = demandesBRouter.length;
+    const boiteR = await page.locator('.rognage .rognage-carte').boundingBox();
+    await page.mouse.click(boiteR.x + boiteR.width * 0.12, boiteR.y + boiteR.height * 0.15);
+    await page.waitForSelector('.rognage .rognage-ajoute', { timeout: 10000 });
+    await page.waitForFunction(() => !/calcul…/.test(document.querySelector('.rognage .rognage-chiffres').textContent), null, { timeout: 10000 });
+    const texteAjout = (await page.textContent('.rognage .rognage-ajoute')).replace(/\s+/g, ' ');
+    verif('rallonger : km ajoutés, temps et vitesse moyenne affichés', /\+ \d+,\d+ km ajoutés · .+ à \d+,\d km\/h/.test(texteAjout), texteAjout);
+    verif('rallonger : itinéraire demandé à BRouter avec le profil à pied', demandesBRouter.slice(nbBR).includes('hiking-mountain'), JSON.stringify(demandesBRouter.slice(nbBR)));
+    verif('rallonger : point ajouté = vrai départ (vert), départ enregistré devenu jonction',
+      (await page.$$('.rognage .trace-main-point.depart')).length === 1 && !!(await page.$('.rognage .rognage-repere.depart.jonction')));
+    await page.screenshot({ path: path.join(CAPTURES, 'rallonger.png') });
+    await page.click('.rognage [data-a="enregistrer"]');
+    await page.waitForSelector('.rognage', { state: 'detached' });
+    await page.waitForSelector('.rognage-note');
+    const apresPied = await page.evaluate(async (id) => {
+      const db = await import('./js/db.js'); const { decoderFichier } = await import('./js/fichier.js');
+      const s = await db.lireSortie(id); const lu = await decoderFichier(await db.lireFichier(id), s.rognage);
+      return { distanceM: s.distanceM, debut: s.debut, dureeTotaleS: s.dureeTotaleS, a: s.rognage?.ajoutDebut, premier: +new Date(lu.records[0].horodatage), ajoute: !!lu.records[0].ajoute };
+    }, idPied);
+    const aj = apresPied.a;
+    verif('rallonger : morceau enregistré (distance, vitesse mesurée, temps = distance ÷ vitesse)', !!aj && aj.distanceM > 50 && Math.abs(aj.dureeS - aj.distanceM / aj.vitesseMs) <= 1
+      && Math.abs(aj.vitesseMs - avantPied.v) < 0.05, JSON.stringify({ aj: aj && { d: aj.distanceM, t: aj.dureeS, v: aj.vitesseMs }, v: avantPied.v }));
+    verif('rallonger : départ avancé du temps ajouté, distance et durée allongées', aj && apresPied.debut === avantPied.debut - aj.dureeS * 1000
+      && Math.abs(apresPied.distanceM - (avantPied.distanceM + aj.distanceM)) < 30 && Math.abs(apresPied.dureeTotaleS - (avantPied.dureeTotaleS + aj.dureeS)) < 2,
+      JSON.stringify({ avantPied, apresPied: { ...apresPied, a: undefined } }));
+    verif('rallonger : le fichier relu commence par les points ajoutés', apresPied.ajoute && apresPied.premier === apresPied.debut);
+    verif('rallonger : note « Rallongée à la main » dans le détail', /Rallongée à la main de \d+,\d+ km/.test(await page.textContent('.rognage-note')), await page.textContent('.rognage-note'));
+    // rouvrir : le point ajouté est retrouvé ; puis retour à l'activité complète
+    await page.click('#btn-rognage');
+    await page.waitForSelector('.rognage .trace-main-point.depart');
+    verif('rallonger : point ajouté retrouvé en rouvrant', (await page.$$('.rognage .trace-main-point')).length === 1);
+    await page.click('.rognage [data-a="complete"]');
+    await page.waitForSelector('.rognage', { state: 'detached' });
+    await page.waitForFunction(() => !document.querySelector('.rognage-note'));
+    const remisePied = await page.evaluate(async (id) => { const s = await (await import('./js/db.js')).lireSortie(id); return { distanceM: s.distanceM, debut: s.debut, rognage: s.rognage ?? null }; }, idPied);
+    verif('rallonger : activité complète remise', remisePied.rognage === null && remisePied.debut === avantPied.debut && remisePied.distanceM === avantPied.distanceM, JSON.stringify(remisePied));
+  }
+  await page.evaluate(async ([id, t]) => (await import('./js/db.js')).completerSortie(id, () => t), [idRog, typeRog]);
+  // pas de « rallonger » sur une sortie à vélo
+  await page.goto(URL_APPLI + '#sortie=' + encodeURIComponent(idRog));
+  await page.reload();
+  await page.waitForSelector('#btn-rognage');
+  verif('rallonger : pas proposé sur une sortie qui n\'est pas à pied', !/rallonger/.test(await page.textContent('#btn-rognage'))
+    || (await page.evaluate(async (id) => (await import('./js/sortie.js')).peutAvoirChien(await (await import('./js/db.js')).lireSortie(id)), idRog)));
+
   // ---- Récapitulatif de l'année (Progrès, et proposé d'office le 1er janvier) ----
   await page.goto(URL_APPLI + '#progres');
   await page.waitForSelector('#bloc-recap [data-recap]');
