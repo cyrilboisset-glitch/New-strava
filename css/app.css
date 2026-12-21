@@ -1461,6 +1461,17 @@ body.rognage-ouvert { overflow: hidden; }
 }
 .rognage-repere.arrivee span { background: repeating-conic-gradient(#15171b 0 25%, #fff 0 50%) 50% / 10px 10px; }
 @media (prefers-reduced-motion: no-preference) { .rognage { animation: entree-fondu 0.2s ease-out; } }
+/* Rallonger (sorties à pied) : morceaux tracés à la main avant le départ / après l'arrivée */
+.rognage-ajoute { flex-basis: 100%; font-size: 13px; color: var(--accent-trait); font-weight: 600; }
+.rognage-rallonge { margin-top: 6px; }
+.rognage-rallonge-choix { display: flex; gap: 8px; }
+.rognage-rallonge-choix .btn { flex: 1; }
+.rognage-rallonge-choix .btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-texte); border-color: var(--accent); }
+.rognage-rallonge-outils { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.rognage-rallonge-outils[hidden] { display: none; }
+.rognage-rallonge-outils select { flex: 1 1 100%; min-height: 40px; }
+.rognage-carte.ajout-actif { cursor: crosshair; }
+.rognage-repere.jonction span { width: 16px; height: 16px; margin: 7px; background: #fff; border-color: var(--trace-carte, #e4572e); }
 /* Parcours tracé à la main (fenêtre « Ajouter une activité ») */
 .saisie-parcours { margin: 4px 0 12px; padding: 12px; border-radius: 12px; background: var(--surface-2); }
 .saisie-parcours[hidden] { display: none; }
