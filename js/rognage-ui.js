@@ -3,13 +3,13 @@
 // Les calculs sont dans rognage.js ; le fichier d'origine n'est jamais modifié.
 // Sorties à pied dehors : on peut aussi rallonger (points tracés à la main avant le départ enregistré,
 // jusqu'au vrai départ, ou après l'arrivée), le temps ajouté étant déduit de la vitesse moyenne mesurée.
-import { completerSortie } from './db.js';
-import { decoderComplet } from './fichier.js';
+import { completerSortie, toutesLesSorties, lireFichier } from './db.js';
+import { decoderComplet, decoderFichier } from './fichier.js';
 import {
   pointsDates, cumulsPoints, indicesRognage, apercuRognage, indicePlusProche, champsRognage, champsActiviteComplete, appliquerRognage,
-  vitesseMesuree, recalerAltitudes,
+  vitesseMesuree, recalerAltitudes, apercuARefaire, VERSION_APERCU,
 } from './rognage.js';
-import { peutAvoirChien } from './sortie.js';
+import { peutAvoirChien, traceSimplifiee } from './sortie.js';
 import { calculerRoute, longueurTrace } from './routage.js';
 import { PROFILS_ACTIVITE } from './trace-main.js';
 import { reanalyserSortie } from './segments.js';
@@ -18,6 +18,22 @@ import { calculerVitessesManquantes } from './transmission-usage.js';
 import { km, duree, nombre, fmtHeure, echapper } from './format.js';
 
 let ouvert = null; // l'écran ouvert : { fermer }
+
+/** Refait l'aperçu (liste) des sorties rallongées avant la v0.39.33 ; renvoie le nombre de sorties refaites */
+export async function refaireApercusRallonges() {
+  let n = 0;
+  for (const s of (await toutesLesSorties()).filter(apercuARefaire)) {
+    try {
+      const fichier = await lireFichier(s.id);
+      if (!fichier) continue;
+      const { records } = await decoderFichier(fichier, s.rognage);
+      const trace = traceSimplifiee(records);
+      await completerSortie(s.id, (x) => (x.rognage ? { trace, rognage: { ...x.rognage, versionApercu: VERSION_APERCU } } : {}));
+      n++;
+    } catch (e) { console.warn('Aperçu', s.id, e); }
+  }
+  return n;
+}
 
 /** Ferme l'écran s'il est ouvert (en quittant la page de détail) */
 export function fermerRognage() { ouvert?.fermer(true); }

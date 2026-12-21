@@ -2270,6 +2270,14 @@ async function texteToast(page) {
       JSON.stringify({ avantPied, apresPied: { ...apresPied, a: undefined } }));
     verif('rallonger : le fichier relu commence par les points ajoutés', apresPied.ajoute && apresPied.premier === apresPied.debut);
     verif('rallonger : note « Rallongée à la main » dans le détail', /Rallongée à la main de \d+,\d+ km/.test(await page.textContent('.rognage-note')), await page.textContent('.rognage-note'));
+    // une sortie rallongée avec l'ancien aperçu (abîmé) : refait au démarrage
+    await page.evaluate(async (id) => (await import('./js/db.js')).completerSortie(id, (x) => { const r = { ...x.rognage }; delete r.versionApercu; return { rognage: r, trace: [x.trace[0], x.trace.at(-1)] }; }), idPied);
+    await page.reload();
+    const lireApercu = () => page.evaluate(async (id) => { const x = await (await import('./js/db.js')).lireSortie(id); return { n: x.trace.length, v: x.rognage.versionApercu ?? null }; }, idPied);
+    let apercu = await lireApercu();
+    for (let k = 0; k < 60 && apercu.v !== 2; k++) { await page.waitForTimeout(250); apercu = await lireApercu(); }
+    verif('rallonger : ancien aperçu refait au démarrage', apercu.v === 2 && apercu.n > 2, JSON.stringify(apercu));
+    await page.waitForSelector('#btn-rognage');
     // rouvrir : le point ajouté est retrouvé ; puis retour à l'activité complète
     await page.click('#btn-rognage');
     await page.waitForSelector('.rognage .trace-main-point.depart');

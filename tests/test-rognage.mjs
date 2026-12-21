@@ -2,7 +2,7 @@
 // Lancer : node tests/test-rognage.mjs
 import {
   rognerRecords, appliquerRognage, champsRognage, champsActiviteComplete, indicesRognage, cumulsPoints, apercuRognage, indicePlusProche, resumeOrigine,
-  recordsRognes, vitesseMesuree, recalerAltitudes,
+  recordsRognes, vitesseMesuree, recalerAltitudes, apercuARefaire,
 } from '../js/rognage.js';
 
 let echecs = 0;
@@ -107,6 +107,16 @@ egal('rallonger : sans morceau valide, tout garder = activité complète', champ
 egal('altitudes recalées sur la jonction (début)', recalerAltitudes([[1, 1, 100], [2, 2, 110]], 104, 'debut').map((c) => c[2]), [94, 104]);
 egal('altitudes recalées sur la jonction (fin)', recalerAltitudes([[1, 1, 100], [2, 2, 110]], 104, 'fin').map((c) => c[2]), [104, 114]);
 egal('sans ajout : recordsRognes = rognerRecords', recordsRognes(records, r).length, 31);
+
+// Aperçu de la liste : une sortie enregistrée à la seconde + un long détour ajouté (points espacés)
+const dense = Array.from({ length: 2400 }, (_, i) => ({ horodatage: new Date(T0 + i * 1000), lat: 45 + (i * 1.25) / M, lon: 5.7, distanceM: i * 1.25 }));
+const detour = Array.from({ length: 40 }, (_, i) => { const r = 39 - i; return [45 - (r * 25) / M, 5.7 + (r === 0 ? 0 : ((Math.floor(r / 4) % 2 ? 1 : -1) * 150) / (M * 0.707))]; });
+const balade = champsRognage({ ...sortie, sport: 11 }, dense, 0, 2399, { ajoutDebut: { points: [detour[0]], coords: detour, profil: 'droit' } });
+const gardes = detour.slice(0, -1).filter(([la, lo]) => balade.trace.some(([a, b]) => Math.hypot(a - la, (b - lo) * 0.707) * M < 40)).length;
+egal('aperçu rallongé : au moins 9 points ajoutés sur 10 représentés, 160 points au plus', [gardes >= 35, balade.trace.length <= 160], [true, true]);
+egal('aperçu à jour : rien à refaire', apercuARefaire(balade), false);
+egal('aperçu d\'avant : à refaire', apercuARefaire({ rognage: { ajoutDebut: balade.rognage.ajoutDebut } }), true);
+egal('aperçu : sortie seulement raccourcie, rien à refaire', apercuARefaire({ rognage: { debutMs: 1, finMs: 2 } }), false);
 
 console.log(`\n${echecs} échec(s)`);
 process.exit(echecs ? 1 : 0);
