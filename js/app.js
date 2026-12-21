@@ -8,6 +8,7 @@ import { chargeSortie } from './analyse.js';
 import { calculerVitessesManquantes } from './transmission-usage.js';
 import { lireProfil, calculerEstimationsManquantes, calculerEffortsManquants, reglerFtpAuto } from './profil.js';
 import { htmlCarteStatique } from './carte-statique.js';
+import { refaireApercusRallonges } from './rognage-ui.js';
 import { afficherDetail, fermerDetail } from './detail.js';
 import { ouvrirSaisie } from './saisie-ui.js';
 import { sauvegarderDansDossier, planifierSauvegardeAuto } from './sauvegarde-auto.js';
@@ -29,7 +30,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.32 · Rallonger une sortie à pied';
+export const VERSION_APPLI = '0.39.33 · Aperçu des sorties rallongées';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
@@ -819,6 +820,8 @@ async function demarrer() {
   setTimeout(() => sauvegarderDansDossier().then(majProtection).catch(() => {}), 8000); // une sauvegarde par jour, si l'autorisation est encore là
   setTimeout(() => verifierAuDemarrage(toast).catch(() => {}), 5000); // APK : nouvelle version publiée ?
   chercherSegments();
+  // aperçus des sorties rallongées avant la v0.39.33 (la partie ajoutée y coupait tout droit)
+  refaireApercusRallonges().then((n) => { if (n && pageActuelle === 'sorties') rafraichirListe(); }).catch((e) => console.warn('Aperçus', e));
   // 1er janvier : récapitulatif animé de l'année qui vient de finir (une seule fois)
   if (!location.hash) setTimeout(() => proposerRecap(toast).catch((e) => console.warn('Récapitulatif', e)), 1200);
   if (dossier) await synchroniser({ auto: true });

@@ -23,6 +23,9 @@ export const CHAMPS_RESUME = [
 // Calculs à refaire en arrière-plan quand les points changent
 const A_REFAIRE = { effortsW: null, effortsV: null, puissanceEstimee: null, vitesses: null, segmentsVus: -1, segmentsAuto: null };
 
+/** Version de l'aperçu (trace de la liste) des sorties rallongées : les plus anciennes sont refaites au démarrage */
+export const VERSION_APERCU = 2;
+
 const ms = (r) => (r.horodatage instanceof Date ? r.horodatage.getTime() : null);
 
 /** Points horodatés du fichier, dans l'ordre du temps (ceux sans heure ne peuvent pas être placés) */
@@ -135,6 +138,7 @@ export function champsRognage(s, recordsComplets, i0, i1, { nbTours = 0, ajoutDe
     };
     if (debut) rognage.ajoutDebut = complet(debut);
     if (fin) rognage.ajoutFin = complet(fin);
+    rognage.versionApercu = VERSION_APERCU;
   }
   const garde = recordsRognes(pts, rognage);
   const r = resumerTrace(garde, { id: s.id, sport: s.sport, sousSport: s.sousSport, nomSport: s.nomSport });
@@ -182,6 +186,9 @@ export function recalerAltitudes(coords, altitudeJonctionM, cote) {
   const d = altitudeJonctionM - j[2];
   return coords.map((c) => (typeof c[2] === 'number' ? [c[0], c[1], c[2] + d] : c));
 }
+
+/** L'aperçu d'une sortie rallongée est-il à refaire ? */
+export const apercuARefaire = (s) => !!(s.rognage?.ajoutDebut || s.rognage?.ajoutFin) && s.rognage.versionApercu !== VERSION_APERCU;
 
 /** Champs à écrire pour revenir à l'activité complète (résumé d'origine remis) */
 export function champsActiviteComplete(s) {

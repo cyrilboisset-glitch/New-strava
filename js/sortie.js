@@ -120,11 +120,32 @@ export function identifiantSortie(fit) {
 export function traceSimplifiee(records, max = 160) {
   const pts = records.filter((r) => typeof r.lat === 'number' && typeof r.lon === 'number');
   if (pts.length < 2) return [];
+  // Sortie rallongée à la main : les points ajoutés sont bien plus espacés que ceux enregistrés à la seconde,
+  // « un point sur N » n'en garderait presque aucun et couperait tout droit. On choisit alors selon la distance.
+  const res = pts.some((r) => r.ajoute) ? selonDistance(pts, max) : unSurN(pts, max);
+  if (res[res.length - 1] !== pts[pts.length - 1]) res.push(pts[pts.length - 1]);
+  return res.map((r) => [Math.round(r.lat * 1e5) / 1e5, Math.round(r.lon * 1e5) / 1e5]);
+}
+
+function unSurN(pts, max) {
   const pas = Math.max(1, Math.ceil(pts.length / (max - 1)));
   const res = [];
   for (let i = 0; i < pts.length; i += pas) res.push(pts[i]);
-  if (res[res.length - 1] !== pts[pts.length - 1]) res.push(pts[pts.length - 1]);
-  return res.map((r) => [Math.round(r.lat * 1e5) / 1e5, Math.round(r.lon * 1e5) / 1e5]);
+  return res;
+}
+
+// Au plus max - 1 points, choisis tous les « total / (max - 2) » mètres (un écart plus grand est gardé tel quel)
+function selonDistance(pts, max) {
+  const ecart = (a, b) => Math.hypot(b.lat - a.lat, (b.lon - a.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111195;
+  const cumul = [0];
+  for (let i = 1; i < pts.length; i++) cumul.push(cumul[i - 1] + ecart(pts[i - 1], pts[i]));
+  const pas = cumul.at(-1) / (max - 2);
+  const res = [pts[0]];
+  let cible = pas;
+  for (let i = 1; i < pts.length; i++) {
+    if (cumul[i] >= cible) { res.push(pts[i]); cible = cumul[i] + pas; }
+  }
+  return res;
 }
 
 /**
