@@ -2,6 +2,7 @@
 // avec la carte), meilleurs efforts, zones de puissance et de FC, tours.
 import { lireSortie, lireFichier, completerSortie, lireReglage, ecrireReglage } from './db.js';
 import { decoderFichier } from './fichier.js';
+import { installerSceneSortie } from './scene-pages.js';
 import {
   pointsDetail, parSeconde, meilleursEfforts, intervalleTypiqueS, tempsParZone, chargeSortie,
   ZONES_PUISSANCE, ZONES_FC, DUREES_EFFORTS_S, JOURS_ESTIMATION_FTP, estimerFtp,
@@ -54,6 +55,7 @@ let carte = null; // carte Leaflet affichée (à libérer en quittant la page)
 let vue3d = null; // vue 3D (boucle d'affichage à arrêter en quittant la page)
 let modeVue = 'carte'; // 'carte' ou '3d', gardé d'une sortie à l'autre
 let calquePhotos = null; // pastilles des photos sur la carte Leaflet
+let sceneSortie = null; // tableau animé du style choisi (scene-pages.js)
 let indexCurseur = null; // point de la sortie sous le curseur des courbes (création de segment)
 
 export function fermerDetail() {
@@ -66,6 +68,7 @@ export function fermerDetail() {
   traceCouleur = null;
   if (vue3d) { vue3d.detruire(); vue3d = null; }
   fermerApercuSegment();
+  sceneSortie?.detruire(); sceneSortie = null;
   indexCurseur = null;
 }
 
@@ -877,6 +880,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   <div class="carte-parcours" id="carte-parcours" role="img" aria-label="Carte du parcours"${modeVue === '3d' ? ' hidden' : ''}></div>
   <div class="couleurs-carte" id="couleurs-carte"${modeVue === '3d' ? ' hidden' : ''}></div>
   <div class="vue3d" id="vue3d"${modeVue === '3d' ? '' : ' hidden'}></div>` : ''}
+  <section class="scene sortie-scene" id="scene-sortie" hidden></section>
   ${htmlBlocPhotos(s, htmlRepli)}
   ${avecMuscles(familleSortie(s)) ? `<section class="carte bloc" id="bloc-muscles">${htmlBlocMuscles(s, htmlRepli, familleSortie(s).cle === 'musculation' && !Object.keys(nettoyerMuscles(s.muscles)).length)}</section>` : ''}
   ${s.course ? htmlBlocCourse(s.course) : ''}
@@ -947,7 +951,11 @@ export async function afficherDetail(page, id, toast = () => {}) {
     boutons.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) montrer(b.dataset.valeur); });
     montrer(vue3d ? modeVue : 'carte');
   }
-  curseur = installerCurseur(page, pts, axe, courbes.series, marqueur, (i) => vue3d?.placerCurseur(i));
+  curseur = installerCurseur(page, pts, axe, courbes.series, marqueur, (i) => { vue3d?.placerCurseur(i); sceneSortie?.placer(i); });
+  try {
+    sceneSortie?.detruire();
+    sceneSortie = installerSceneSortie(page.querySelector('#scene-sortie'), s, pts, profil, (i) => { curseur?.placerIndex(i); vue3d?.placerCurseur(i); });
+  } catch (e) { console.warn('Scène', e); }
   // Segments : passages de cette sortie, montées et sprints détectés, création
   const blocSegments = page.querySelector('#bloc-segments-sortie');
   if (blocSegments) {

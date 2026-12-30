@@ -28,7 +28,7 @@ const icone = `data:image/png;base64,${base64('icons/icone-192.png')}`;
 const code = outputFiles[0].text.replace(/icons\/icone-192\.png/g, () => icone);
 
 // 2. Styles : polices et icône en données intégrées
-const css = lire('css/app.css').replace(/url\('\.\.\/fonts\/([^']+)'\)/g, (_, f) => `url(data:font/woff2;base64,${base64(`fonts/${f}`)})`);
+const css = `${lire('css/app.css')}\n${lire('css/styles.css')}`.replace(/url\('\.\.\/fonts\/([^']+)'\)/g, (_, f) => `url(data:font/woff2;base64,${base64(`fonts/${f}`)})`);
 const leafletCss = lire('vendor/leaflet/leaflet.css').replace(/url\(images\/[^)]+\)/g, 'none');
 
 // « </script> » ne doit pas apparaître dans un script intégré
@@ -40,6 +40,7 @@ let html = lire('index.html')
   .replace(/\s*<link rel="apple-touch-icon"[^>]*>/, '')
   .replace(/<link rel="stylesheet" href="vendor\/leaflet\/leaflet.css">/, () => `<style>${leafletCss}</style>`)
   .replace(/<link rel="stylesheet" href="css\/app.css">/, () => `<style>${css}</style>`)
+  .replace(/\s*<link rel="stylesheet" href="css\/styles.css">/, '')
   .replace(/<script src="vendor\/jszip.min.js" defer><\/script>/, () => `<script>${sur(lire('vendor/jszip.min.js'))}</script>`)
   .replace(/<script src="vendor\/leaflet\/leaflet.js" defer><\/script>/, () => `<script>${sur(lire('vendor/leaflet/leaflet.js'))}</script>`)
   // le code de l'appli à la fin du document (il cherche les éléments de la page au démarrage)

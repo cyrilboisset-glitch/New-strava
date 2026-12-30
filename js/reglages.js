@@ -4,6 +4,7 @@ import {
   lireProfil, ecrireProfil, enregistrerPesee, estimerMaFtp, wKg, lireFtpAuto, ecrireFtpAuto, lireHaussesFtp, reglerFtpAuto,
 } from './profil.js';
 import { afficherVelos } from './velos.js';
+import { htmlBlocApparence, installerBlocApparence } from './styles-ui.js';
 import { creerSauvegarde, telecharger } from './sauvegarde.js';
 import { afficherSauvegardeAuto } from './sauvegarde-auto-ui.js';
 import { afficherMiseAJour } from './mise-a-jour.js';
@@ -42,6 +43,7 @@ export async function afficherReglages(page, toast) {
     </div>
   </section>
   <section class="carte reglages" id="bloc-maj"></section>
+  ${htmlBlocApparence()}
   <section class="carte reglages">
     <h2 class="bloc-titre">Puissance</h2>
     <label class="champ">
@@ -92,6 +94,7 @@ export async function afficherReglages(page, toast) {
     <h2 class="bloc-titre">Données</h2>
     <p class="aide" id="donnees">${nbSorties} sortie${nbSorties > 1 ? 's' : ''} sur ce téléphone.</p>
   </section>`;
+  installerBlocApparence(page);
 
   const champFtp = page.querySelector('#champ-ftp');
   const champFc = page.querySelector('#champ-fcmax');

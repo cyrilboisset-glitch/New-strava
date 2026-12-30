@@ -2,6 +2,10 @@
 // navigation vers le détail d'une sortie (#sortie=…) et les réglages (#reglages).
 import { modeApk, partagesRecus, surPartageRecu } from './apk.js'; // en premier : définit showDirectoryPicker, etc. dans l'APK
 import { verifierAuDemarrage } from './mise-a-jour.js';
+import { chargerApparence } from './apparence.js';
+import { majScenesAnnee, rejouerScene } from './scene-pages.js';
+import { installerMouvements, animerPage } from './mouvements.js';
+import { installerBoutonStyle } from './styles-ui.js';
 import { toutesLesSorties, lireReglage, ecrireReglage, viderPartages, versionBase, protegerStockage } from './db.js';
 import { familleSortie, estWorkoutVirtuel, distanceCompteeM, denivelePosCompteM, avecLeChien } from './sortie.js';
 import { chargeSortie } from './analyse.js';
@@ -31,7 +35,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.41.0 · Suivi du poids';
+export const VERSION_APPLI = '0.42.0 · 20 styles animés';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
@@ -288,6 +292,7 @@ function appliquerDonnees({ version, toutes, profil, records }) {
     groupes.get(cle).push(s);
   }
   afficherBandeau().catch((e) => console.warn('Objectifs', e));
+  majScenesAnnee({ toutes, profil }).catch((e) => console.warn('Scènes', e));
   { const r = $('bandeau-recap'); const h = htmlBandeauRecap(toutes); r.hidden = !h; if (r.innerHTML !== h) r.innerHTML = h; }
   liste.cumuls = new Map([...groupes].map(([cle, l]) => {
     const dist = l.reduce((a, s) => a + distanceCompteeM(s), 0);
@@ -719,6 +724,12 @@ function remettreDefilement(y) {
 }
 
 async function afficherPage(page, id, avant, sens) {
+  await dessinerPage(page, id, avant, sens);
+  animerPage(sens === 'entree-gauche');
+  if (sens !== 'entree-gauche') rejouerScene(page === 'progres' ? 'progres' : 'accueil');
+}
+
+async function dessinerPage(page, id, avant, sens) {
   arretDefilement();
   defilements.set(nQuitte, window.scrollY);
   const defilement = dejaVue ? (defilements.get(dernierN) ?? 0) : 0;
@@ -729,6 +740,7 @@ async function afficherPage(page, id, avant, sens) {
   fermerTraces();
   el.accueil.hidden = page !== 'sorties';
   el.pageProgres.hidden = page !== 'progres';
+  $('scene-progres-hote').hidden = page !== 'progres';
   el.pageTraces.hidden = page !== 'traces';
   el.pageDetail.hidden = page !== 'detail';
   el.pageReglages.hidden = page !== 'profil';
@@ -807,12 +819,15 @@ function miseAJourAuto() {
 
 async function demarrer() {
   $('version').textContent = `v${VERSION_APPLI}`;
+  await chargerApparence();
+  installerBoutonStyle().catch(() => {});
   try { filtre = (await lireReglage('filtre')) ?? 'tout'; } catch { /* filtre par défaut */ }
   // pas de service worker pour le fichier unique ouvert depuis le téléphone (file://, content://)
   // ni dans l'APK : l'appli est dans l'APK, une nouvelle version = un nouvel APK
   if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !modeApk) miseAJourAuto();
   await afficherListe();
   if (!location.hash) cascade(el.liste);
+  installerMouvements();
 
   // Fichiers reçus par le menu Partager d'Android
   if (new URLSearchParams(location.search).has('partage')) {
