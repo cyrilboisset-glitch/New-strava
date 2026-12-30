@@ -414,7 +414,7 @@ async function texteToast(page) {
   await page.click('.objectif-form button[type="submit"]');
   await page.waitForSelector('#bloc-objectifs .objectif');
   const objTxt = (await page.textContent('#bloc-objectifs .objectif')).replace(/\s+/g, ' ');
-  verif('objectif distance sur l\'année : libellé, chiffres, rythme', new RegExp(`Distance · ${new Date().getFullYear()}.*0 % ?de l'objectif.*Fait : 0 km.*Prévu à ce jour : [\\d ]+ km.*Objectif : 5 000 km.*reste .* km, soit .* km par semaine`).test(objTxt), objTxt);
+  verif('objectif distance sur l\'année : libellé, chiffres, rythme', new RegExp(`Distance · ${new Date().getFullYear()}.*0 % ?de l'objectif.*Fait : 0 km.*Prévu à ce jour : [\\d ]+ km.*Objectif : 5 000 km.*reste .* km, soit .* km par (semaine|jour)`).test(objTxt), objTxt);
   const arcs = await page.$eval('#bloc-objectifs .objectif', (o) => ({ rouge: !!o.querySelector('.anneau-fait'), bleu: o.querySelector('.anneau-attendu')?.getAttribute('stroke-dasharray') }));
   verif('anneau : pas d\'arc rouge (0 km), arc bleu = part de l\'année écoulée', !arcs.rouge && Number(arcs.bleu?.split(' ')[0]) > 0, JSON.stringify(arcs));
   // Courbe de l'objectif : flèche « Voir la progression », ligne à tenir et progression réelle
@@ -492,7 +492,7 @@ async function texteToast(page) {
   const bandeau = await page.evaluate(() => {
     const r = document.getElementById('objectifs-rail');
     const rails = r.getBoundingClientRect(); const premier = document.querySelector('#liste .mois')?.getBoundingClientRect();
-    return { n: r.querySelectorAll('.objectif-mini').length, glisse: r.scrollWidth > r.clientWidth, enHaut: rails.bottom <= (premier?.top ?? 1e9),
+    return { n: r.querySelectorAll('.objectif-mini:not(.poids-mini)').length, glisse: r.scrollWidth > r.clientWidth, enHaut: rails.bottom <= (premier?.top ?? 1e9),
       anim: getComputedStyle(r.querySelector('.anneau-attendu') ?? r.querySelector('.anneau-fond')).animationName, texte: r.textContent.replace(/\s+/g, ' ') };
   });
   verif('accueil : 3 anneaux au-dessus de la liste, à faire glisser (trop larges pour l\'écran)', bandeau.n === 3 && bandeau.glisse && bandeau.enHaut, JSON.stringify(bandeau));
@@ -1015,7 +1015,7 @@ async function texteToast(page) {
   await page.waitForSelector('#bloc-objectifs');
   await page.click('[data-obj="ajouter"]');
   const groupes = await page.$$eval('.objectif-form select[name="type"] optgroup', (g) => g.map((x) => x.label));
-  verif('objectifs : groupes Vélo, Musculation, Avec le chien', groupes.length === 3 && groupes[2].startsWith('Avec le chien'), JSON.stringify(groupes));
+  verif('objectifs : groupes Vélo, Musculation, Avec le chien, Santé', groupes.length === 4 && groupes[2].startsWith('Avec le chien'), JSON.stringify(groupes));
   await page.selectOption('.objectif-form select[name="type"]', 'chiendistance');
   verif('objectif chien : unité km', (await page.textContent('.objectif-form .unite-objectif')) === 'km');
   await page.selectOption('.objectif-form select[name="periode"]', 'annee');
@@ -1537,6 +1537,7 @@ async function texteToast(page) {
   await page.waitForSelector('#accueil:not([hidden])');
   await page.click('#onglet-traces');
   await page.waitForSelector('#mes-traces .trace-apercu path.apercu-trace');
+  await page.waitForTimeout(500); // l'index est écrit juste après l'affichage
   verif('ancien tracé : aperçu rattrapé et gardé dans l\'index', await page.evaluate(async () => ((await (await import('./js/db.js')).lireReglage('traces'))[0].apercu?.length ?? 0) > 10));
   await page.waitForFunction(() => !document.documentElement.dataset.transition);
   await page.locator('#mes-traces .trace-carte').first().screenshot({ path: path.join(CAPTURES, 'traces-apercu.png') });

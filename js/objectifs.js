@@ -4,7 +4,7 @@ import { avancementObjectif, TYPES_OBJECTIF, PERIODES_OBJECTIF, grandeurObjectif
 import { familleSortie, avecLeChien } from './sortie.js';
 import { nombre, duree, echapper } from './format.js';
 
-export const UNITES_OBJECTIF = { distance: 'km', denivele: 'm', ftp: 'W', seances: 'séances', tempsmuscu: 'h', chiendistance: 'km', chiendenivele: 'm', chientemps: 'h' };
+export const UNITES_OBJECTIF = { distance: 'km', denivele: 'm', ftp: 'W', seances: 'séances', tempsmuscu: 'h', chiendistance: 'km', chiendenivele: 'm', chientemps: 'h', poids: 'kg' };
 export const OBJECTIFS_MUSCU = ['seances', 'tempsmuscu'];
 export const OBJECTIFS_CHIEN = ['chiendistance', 'chiendenivele', 'chientemps'];
 // Groupes du choix de l'objectif (Progrès)
@@ -12,10 +12,12 @@ export const GROUPES_OBJECTIF = [
   ['Vélo', ['distance', 'denivele', 'ftp']],
   ['Musculation', OBJECTIFS_MUSCU],
   ['Avec le chien (marche, rando, course…)', OBJECTIFS_CHIEN],
+  ['Santé', ['poids']],
 ];
 
 /** Les sorties qui comptent pour cet objectif : vélo, séances de musculation, ou sorties avec le chien */
 export function sortiesObjectif(type, toutes) {
+  if (type === 'poids') return []; // suivi par les pesées
   if (OBJECTIFS_CHIEN.includes(type)) return toutes.filter(avecLeChien);
   const cle = OBJECTIFS_MUSCU.includes(type) ? 'musculation' : 'sport-2';
   return toutes.filter((s) => familleSortie(s).cle === cle);
@@ -27,6 +29,7 @@ export function valeurObjectif(type, v) {
   if (type === 'denivele') return `${nombre(v)} m`;
   if (type === 'seances') { const n = Number.isInteger(v) ? v : Math.round(v * 10) / 10; return `${nombre(n, Number.isInteger(n) ? 0 : 1)} séance${n >= 2 ? 's' : ''}`; }
   if (type === 'tempsmuscu') return duree(v * 3600);
+  if (type === 'poids') return `${nombre(v, 1)} kg`;
   return `${nombre(v)} W`;
 }
 
@@ -35,9 +38,9 @@ function valeurCourte(type, v) {
   type = grandeurObjectif(type);
   if (type === 'seances') return nombre(Number.isInteger(v) ? v : Math.round(v * 10) / 10, Number.isInteger(v) ? 0 : 1);
   if (type === 'tempsmuscu') return duree(v * 3600);
-  return valeurObjectif(type, v).replace(/ (km|m|W)$/, '');
+  return valeurObjectif(type, v).replace(/ (km|m|W|kg)$/, '');
 }
-const uniteCourte = (type) => ({ distance: ' km', denivele: ' m', ftp: ' W', seances: ' séances', tempsmuscu: '' }[grandeurObjectif(type)]);
+const uniteCourte = (type) => ({ distance: ' km', denivele: ' m', ftp: ' W', seances: ' séances', tempsmuscu: '', poids: ' kg' }[grandeurObjectif(type)]);
 
 /**
  * En avance ou en retard sur le rythme régulier (« pile dans le rythme » compte comme en avance) ;
@@ -45,9 +48,9 @@ const uniteCourte = (type) => ({ distance: ' km', denivele: ' m', ftp: ' W', sea
  * @returns {'atteint' | 'avance' | 'retard'}
  */
 export function etatAvancement(a) {
-  if (a.fait >= a.cible) return 'atteint';
+  if (a.atteint ?? a.fait >= a.cible) return 'atteint';
   if (a.ecart == null) return 'avance';
-  return a.ecart >= -a.cible * 0.005 ? 'avance' : 'retard';
+  return a.ecart >= -(a.tolerance ?? a.cible * 0.005) ? 'avance' : 'retard';
 }
 
 // Anneau : arc extérieur = où j'en suis (doré si l'objectif est atteint ou dépassé, vert en avance, rouge en retard), arc intérieur bleu =
@@ -63,7 +66,7 @@ export function anneau(partFait, partAttendu, etat = 'avance') {
 }
 
 const periodeCourte = { semaine: 'semaine', mois: 'mois', annee: 'année' };
-const NOM_COURT = { distance: 'Distance', denivele: 'Dénivelé', ftp: 'FTP', seances: 'Séances', tempsmuscu: 'Temps', chiendistance: 'Distance', chiendenivele: 'Dénivelé', chientemps: 'Temps' };
+const NOM_COURT = { distance: 'Distance', denivele: 'Dénivelé', ftp: 'FTP', seances: 'Séances', tempsmuscu: 'Temps', chiendistance: 'Distance', chiendenivele: 'Dénivelé', chientemps: 'Temps', poids: 'Poids' };
 
 /**
  * Bandeau de l'accueil : une carte ronde par objectif, à faire glisser s'il y en a plus
@@ -72,12 +75,12 @@ const NOM_COURT = { distance: 'Distance', denivele: 'Dénivelé', ftp: 'FTP', se
 export function htmlBandeauObjectifs(objectifs, toutes, profil, maintenantMs = Date.now()) {
   const ordre = (o) => Object.keys(TYPES_OBJECTIF).indexOf(o.type) * 3 + Object.keys(PERIODES_OBJECTIF).indexOf(o.periode);
   const cartes = [...objectifs].sort((a, b) => ordre(a) - ordre(b)).map((o) => {
-    const a = avancementObjectif(o, sortiesObjectif(o.type, toutes), maintenantMs, { ftpW: profil?.ftpW });
+    const a = avancementObjectif(o, sortiesObjectif(o.type, toutes), maintenantMs, { ftpW: profil?.ftpW, pesees: profil?.pesees, poidsKg: profil?.poidsKg });
     const pct = Math.round(a.part * 100);
-    const atteint = a.fait >= a.cible;
+    const atteint = a.atteint;
     const fait = a.fait || o.type !== 'ftp' ? valeurCourte(o.type, a.fait) : '–';
     return `<a class="objectif-mini${atteint ? ' atteint' : ''}" href="#progres" aria-label="${echapper(`${TYPES_OBJECTIF[o.type]}, ${PERIODES_OBJECTIF[o.periode].toLowerCase()} : ${valeurObjectif(o.type, a.fait)} sur ${valeurObjectif(o.type, a.cible)}`)}">
-      <span class="objectif-cercle">${anneau(a.part, a.attendu != null ? a.attendu / a.cible : null, etatAvancement(a))}
+      <span class="objectif-cercle">${anneau(a.part, a.partAttendue, etatAvancement(a))}
         <span class="objectif-centre"><b>${pct} %</b></span></span>
       <span class="objectif-mini-nom">${NOM_COURT[o.type]}</span>
       <span class="objectif-mini-sous">${OBJECTIFS_MUSCU.includes(o.type) ? 'muscu · ' : OBJECTIFS_CHIEN.includes(o.type) ? '🐕 chien · ' : ''}${periodeCourte[o.periode]}</span>

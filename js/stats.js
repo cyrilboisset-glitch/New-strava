@@ -3,6 +3,7 @@
 // records de puissance.
 import { chargeSortie, estimerFtp, JOURS_ESTIMATION_FTP } from './analyse.js';
 import { distanceCompteeM, denivelePosCompteM } from './sortie.js';
+import { lisser, poidsA } from './poids.js';
 
 const JOUR_MS = 86400000;
 export const CONSTANTE_FORME_J = 42; // CTL : charge chronique (« forme »)
@@ -137,6 +138,7 @@ export function records(sorties, durees, depuisMs = -Infinity) {
 export const TYPES_OBJECTIF = {
   distance: 'Distance', denivele: 'Dénivelé', ftp: 'FTP', seances: 'Séances de muscu', tempsmuscu: 'Temps de muscu',
   chiendistance: 'Distance avec le chien', chiendenivele: 'Dénivelé avec le chien', chientemps: 'Temps avec le chien',
+  poids: 'Poids',
 };
 /**
  * Grandeur calculée pour un type d'objectif : les objectifs « avec le chien » se calculent comme la distance,
@@ -195,8 +197,8 @@ export function historiqueFtp(sorties, jours = JOURS_ESTIMATION_FTP) {
  * de la période à l'objectif).
  * @returns {{debutMs, finMs, cible, maintenantMs, reel: {t, v}[], objectif: {t, v}[], totaux: {n, dureeS, distanceM, denivelePosM}}}
  */
-export function courbeObjectif(obj, sorties, maintenantMs = Date.now(), { ftpW = null } = {}) {
-  const a = avancementObjectif(obj, sorties, maintenantMs, { ftpW });
+export function courbeObjectif(obj, sorties, maintenantMs = Date.now(), { ftpW = null, pesees = [], poidsKg = null } = {}) {
+  const a = avancementObjectif(obj, sorties, maintenantMs, { ftpW, pesees, poidsKg });
   const { debutMs, finMs, cible } = a;
   const dans = sorties.filter((s) => s.debut >= debutMs && s.debut < finMs && s.debut <= maintenantMs).sort((x, y) => x.debut - y.debut);
   const totaux = {
@@ -206,7 +208,13 @@ export function courbeObjectif(obj, sorties, maintenantMs = Date.now(), { ftpW =
   let reel;
   let objectif;
   const g = grandeurObjectif(obj.type);
-  if (g === 'ftp') {
+  if (g === 'poids') {
+    // moyenne sur 7 jours de chaque pesée ; ligne droite du poids de départ à l'objectif
+    const points = lisser(pesees).filter((p) => p.tMs > a.departMs && p.tMs <= maintenantMs).map((p) => ({ t: p.tMs, v: p.moyKg }));
+    reel = [{ t: a.departMs, v: a.departKg ?? cible }, ...points];
+    if (reel[reel.length - 1].t < maintenantMs) reel.push({ t: maintenantMs, v: reel[reel.length - 1].v });
+    objectif = [{ t: a.departMs, v: a.departKg ?? cible }, { t: finMs, v: cible }];
+  } else if (g === 'ftp') {
     const depart = a.departFtpW ?? ftpW ?? null;
     const points = historiqueFtp(sorties).filter((p) => p.tMs >= debutMs && p.tMs <= maintenantMs).map((p) => ({ t: p.tMs, v: p.ftpW }));
     reel = [...(depart != null ? [{ t: debutMs, v: depart }] : []), ...points];
@@ -282,9 +290,36 @@ export function reperesPeriode(debutMs, finMs, periode) {
   return { traits, etiquettes };
 }
 
-export function avancementObjectif(obj, sorties, maintenantMs = Date.now(), { ftpW = null } = {}) {
+/**
+ * Objectif de poids : du poids au début de la période (ou de la première pesée si elle est plus récente)
+ * jusqu'à la cible, à perdre ou à prendre. « part » = chemin fait ; écart positif = en avance.
+ */
+function avancementPoids(obj, maintenantMs, debutMs, finMs, pesees, poidsKg) {
+  const pts = lisser(pesees).filter((p) => p.tMs <= maintenantMs);
+  const cible = obj.cible;
+  const departMs = pts.length ? Math.max(debutMs, pts[0].tMs) : debutMs;
+  const departKg = pts.length ? poidsA(pesees, departMs) : poidsKg;
+  const fait = pts.length ? pts[pts.length - 1].moyKg : poidsKg ?? 0;
+  const partEcoulee = Math.min(1, Math.max(0, (maintenantMs - departMs) / (finMs - departMs)));
+  const sens = departKg != null && cible > departKg ? 1 : -1;
+  const attendu = departKg != null ? departKg + (cible - departKg) * partEcoulee : null;
+  const atteint = fait > 0 && sens * (fait - cible) >= 0;
+  const chemin = departKg != null ? Math.abs(cible - departKg) : 0;
+  return {
+    debutMs, finMs, fait, cible, attendu, atteint, sens, departKg, departMs, partEcoulee,
+    part: atteint ? 1 : chemin > 0 ? Math.max(0, (sens * (fait - departKg)) / chemin) : 0,
+    partAttendue: attendu == null ? null : partEcoulee,
+    ecart: attendu == null ? null : sens * (fait - attendu),
+    tolerance: 0.2, // kg : la balance n'est pas plus précise que ça
+    reste: atteint ? 0 : Math.abs(cible - fait), joursRestants: Math.max(0, (finMs - maintenantMs) / JOUR_MS),
+    sortieFtp: null, departFtpW: null, nbPesees: pts.length,
+  };
+}
+
+export function avancementObjectif(obj, sorties, maintenantMs = Date.now(), { ftpW = null, pesees = [], poidsKg = null } = {}) {
   const debutMs = debutPeriode(maintenantMs, obj.periode);
   const finMs = periodeSuivante(debutMs, obj.periode);
+  if (obj.type === 'poids') return avancementPoids(obj, maintenantMs, debutMs, finMs, pesees, poidsKg);
   const dans = sorties.filter((s) => s.debut >= debutMs && s.debut < finMs && s.debut <= maintenantMs);
   const partEcoulee = Math.min(1, Math.max(0, (maintenantMs - debutMs) / (finMs - debutMs)));
   const joursRestants = Math.max(0, (finMs - maintenantMs) / JOUR_MS);
@@ -308,6 +343,7 @@ export function avancementObjectif(obj, sorties, maintenantMs = Date.now(), { ft
   }
   return {
     debutMs, finMs, fait, cible, part: cible > 0 ? fait / cible : 0, attendu,
+    atteint: fait >= cible, partAttendue: attendu == null ? null : attendu / cible, tolerance: cible * 0.005,
     ecart: attendu == null ? null : fait - attendu, reste: Math.max(0, cible - fait), partEcoulee, joursRestants, sortieFtp, departFtpW,
   };
 }

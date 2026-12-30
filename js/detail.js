@@ -6,6 +6,7 @@ import {
   pointsDetail, parSeconde, meilleursEfforts, intervalleTypiqueS, tempsParZone, chargeSortie,
   ZONES_PUISSANCE, ZONES_FC, DUREES_EFFORTS_S, JOURS_ESTIMATION_FTP, estimerFtp,
 } from './analyse.js';
+import { poidsDe, poidsEstimation } from './poids.js';
 import { lireProfil, enregistrerEfforts, lireVelos, wKg, resumerEstimation, estimationAJour, calculerEstimationsManquantes } from './profil.js';
 import { calculerVitessesManquantes } from './transmission-usage.js';
 import { estimationPossible } from './puissance-estimee.js';
@@ -780,11 +781,12 @@ export async function afficherDetail(page, id, toast = () => {}) {
   // Pas de capteur de puissance : estimation (vitesse, pente, poids), gardée dans la sortie
   const puissanceReelle = pts.some((p) => p.puissanceW > 0);
   let estimee = false;
+  const poidsEst = poidsEstimation(profil, s.debut); // poids de l'époque (pesées), sinon celui de Profil
   if (!puissanceReelle && estimationPossible(s) && pts.length > 1) {
-    const est = resumerEstimation(pts, profil.poidsKg);
+    const est = resumerEstimation(pts, poidsEst);
     if (est) {
       estimee = true;
-      if (!estimationAJour(s, profil.poidsKg) || s.puissanceEstimee.normW !== est.normW) {
+      if (!estimationAJour(s, poidsEst) || s.puissanceEstimee.normW !== est.normW) {
         s.puissanceEstimee = est;
         completerSortie(s.id, () => ({ puissanceEstimee: est })).catch(() => {});
       }
@@ -836,7 +838,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   const notes = [
     charge.source === 'compteur' ? `IF et TSS calculés par le compteur avec une FTP de ${s.ftpCompteurW} W.` : '',
     charge.source === 'appli' ? `IF et TSS calculés par l'appli avec ta FTP de ${profil.ftpW} W.` : '',
-    estimee ? `Pas de capteur de puissance : puissance estimée avec la vitesse, la pente et ta masse (${profil.poidsKg} kg + 8 kg de vélo, CdA 0,32, Crr 0,004), sans vent. Écart possible d'environ 20 % ; pas comptée dans les records.` : '',
+    estimee ? `Pas de capteur de puissance : puissance estimée avec la vitesse, la pente et ta masse (${nombre(poidsEst, poidsEst % 1 ? 1 : 0)} kg${profil.pesees.length ? ' à cette date' : ''} + 8 kg de vélo, CdA 0,32, Crr 0,004), sans vent. Écart possible d'environ 20 % ; pas comptée dans les records.` : '',
     s.source === 'manuel' ? 'Activité saisie à la main : les chiffres sont ceux que tu as donnés' + (s.puissanceMoyW ? ' (sans points, la puissance normalisée est prise égale à la moyenne).' : '.') : '',
     s.traceDessinee ? 'Parcours tracé à la main : distance et dénivelé calculés sur le tracé, temps réparti régulièrement le long du parcours (même vitesse partout, pas de segments).' : '',
     s.sansTrace && s.source !== 'manuel' ? 'Sans trace (saisie à la main sur Strava ou fichier inutilisable) : chiffres repris de Strava.' : '',
@@ -883,7 +885,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   ${transmission ? htmlBlocTransmission(transmission.r, pts, htmlRepli, { note: noteTransmission, estime: rapportsEstimes }) : ''}
   ${avecGps && !estWorkoutVirtuel(s) ? '<section class="carte bloc" id="bloc-segments-sortie"></section>' : ''}
   <section class="carte bloc" id="bloc-meme-parcours" hidden></section>
-  ${puissanceReelle ? blocPuissances(s, efforts, recordsTous, intervalleS, profil.poidsKg, ftpApres, ftpAvant) : ''}
+  ${puissanceReelle ? blocPuissances(s, efforts, recordsTous, intervalleS, poidsDe(profil, s.debut), ftpApres, ftpAvant) : ''}
   ${zonesP}
   ${zonesFc}
   ${blocTours(tours)}

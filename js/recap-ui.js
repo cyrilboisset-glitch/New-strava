@@ -110,6 +110,18 @@ function htmlEcran(cle, b) {
       ${p.ftpFinW ? anim(`<p class="r-ligne">FTP estimée : ${p.ftpDebutW && p.ftpDebutW !== p.ftpFinW ? `${p.ftpDebutW} W → ` : ''}<b>${p.ftpFinW} W</b>${ecart ? ` <span class="r-evol-inline ${ecart > 0 ? 'hausse' : 'baisse'}">(${ecart > 0 ? '+' : ''}${ecart} W)</span>` : ''}</p>`, 1100) : ''}
       ${p.ftpMaxW && p.ftpMaxW > (p.ftpFinW ?? 0) ? anim(`<p class="r-ligne">Au plus haut : <b>${p.ftpMaxW} W</b></p>`, 1400) : ''}`;
     }
+    case 'poids': {
+      const p = b.poids;
+      const signe = p.ecartKg > 0 ? '+' : p.ecartKg < 0 ? '−' : '';
+      return `
+      ${anim('<p class="r-petit">Ton poids</p>', 0)}
+      ${anim(`<p class="r-geant">${compte(p.finKg, 1)}<small> kg</small></p><p class="r-unite">${enCours ? 'à ta dernière pesée' : 'en fin d\'année'}</p>`, 200, 'zoom')}
+      ${anim(`<div class="r-grille">
+        <div><b>${nombre(p.debutKg, 1)} kg</b><span>au début</span></div>
+        <div><b>${signe}${nombre(Math.abs(p.ecartKg), 1)} kg</b><span>sur l'année</span></div>
+      </div>`, 700)}
+      ${anim(`<p class="r-ligne">Au plus bas : <b>${nombre(p.miniKg, 1)} kg</b> · ${p.n} pesée${p.n > 1 ? 's' : ''}</p>`, 1100)}`;
+    }
     case 'records': return `
       ${anim('<p class="r-coupe">🏆</p>', 0, 'zoom')}
       ${anim(`<p class="r-geant">${compte(b.records)}</p><p class="r-unite">record${b.records > 1 ? 's' : ''} perso sur tes segments</p>`, 400)}
@@ -161,7 +173,7 @@ export async function ouvrirRecap(annee, { toast = () => {} } = {}) {
   ouvert?.fermer(true);
   const toutes = await toutesLesSorties();
   const recordsSegments = await recordsDesSorties().catch(() => new Map());
-  const b = bilanAnnee(toutes, annee, { recordsSegments });
+  const b = bilanAnnee(toutes, annee, { recordsSegments, pesees: (await lireReglage('pesees')) ?? [] });
   if (!b.n) { toast(`Aucune activité en ${annee}.`); return; }
   try {
     const vus = (await lireReglage('recapVus')) ?? [];

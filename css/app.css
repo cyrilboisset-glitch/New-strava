@@ -1490,3 +1490,36 @@ body.rognage-ouvert { overflow: hidden; }
 .trace-main-point.depart span { background: #2e9e4f; }
 .trace-main-point.arrivee span { background: repeating-conic-gradient(#15171b 0 25%, #fff 0 50%) 50% / 10px 10px; }
 
+
+/* ---- Poids ---- */
+.poids-tete { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.poids-tete .bloc-titre { margin: 0; }
+#bloc-poids .stats { margin: 4px 0 12px; }
+.poids-graph { margin-right: 0; }
+.poids-graph.petit { height: 96px; }
+.poids-graph .courbe-axe { padding: 0 3px; border-radius: 4px; background: color-mix(in srgb, var(--surface) 75%, transparent); }
+.poids-ligne { fill: none; stroke: var(--or); stroke-width: 2.4; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.poids-ligne.suppose { stroke: var(--texte-3); stroke-width: 1.6; stroke-dasharray: 4 4; stroke-linecap: butt; }
+.poids-points { fill: none; stroke: var(--texte-3); stroke-width: 5; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: 0.65; }
+.poids-barre { fill: var(--objectif); }
+.poids-sous-titre { margin: 10px 0 4px; font-size: 13px; font-weight: 600; color: var(--texte-2); }
+.poids-gains th small { display: block; font-weight: 400; color: var(--texte-3); }
+.poids-gains tbody th { width: auto; }
+.poids-gains td { white-space: nowrap; }
+.poids-liste { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
+.poids-liste li { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid var(--ligne); font-size: 14px; }
+.poids-liste li:first-child { border-top: 0; }
+.poids-liste b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.poids-mini { font: inherit; cursor: pointer; justify-content: center; }
+.poids-mini-val { font-family: var(--police-chiffres); font-weight: 700; font-size: 36px; line-height: 1.1; margin-bottom: 4px; }
+.poids-mini-val small { font-size: 16px; font-weight: 500; margin-left: 3px; color: var(--texte-3); }
+.poids-mini-sous { font-size: 12px; line-height: 1.35; color: var(--texte-3); }
+.poids-mini-sous b { color: var(--texte-2); }
+.poids-mini-btn { margin-top: 10px; padding: 5px 12px; border-radius: 999px; background: var(--accent); color: var(--accent-texte); font-size: 13px; font-weight: 700; }
+.rappel-poids { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0 10px; padding: 10px 12px; border: 1px solid var(--ligne); border-radius: 14px; background: var(--surface); font-size: 14px; }
+.rappel-poids span { flex: 1 1 140px; }
+.pesee-saisie { display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; gap: 10px; margin: 12px 0 16px; }
+.pesee-saisie label { display: flex; align-items: baseline; justify-content: center; gap: 6px; color: var(--texte-3); }
+.pesee-saisie input { width: 4.2ch; border: 0; border-bottom: 2px solid var(--ligne); background: none; color: var(--texte); text-align: right; font: 700 52px/1.1 var(--police-chiffres); }
+.pesee-saisie input:focus { outline: none; border-color: var(--accent-trait); }
+.pesee-pas { height: 56px; border: 1px solid var(--ligne); border-radius: 50%; background: var(--surface-2); font-size: 28px; line-height: 1; cursor: pointer; touch-action: manipulation; }

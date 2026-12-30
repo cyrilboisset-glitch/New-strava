@@ -8,6 +8,7 @@ import {
   decouperSegment, trouverPassages, bboxCompatible, detecterMontees, detecterSprints, classer, dejaCouvert, recordsParSortie,
 } from './segments-calc.js';
 import { lireProfil, wKg, lireVelos } from './profil.js';
+import { poidsDe } from './poids.js';
 import { analyserVitessesPassages, htmlVitessesSegment } from './transmission-segments.js';
 import { nombre, km, chrono, echapper, fmtDate, htmlRepli, suivreReplis } from './format.js';
 import { htmlCarteStatique, retirerCarte } from './carte-statique.js';
@@ -478,7 +479,7 @@ export async function afficherSegmentsSortie(bloc, s, pts, trace3d, indexCurseur
       return `<div class="passage-suivi"><a class="passage" href="#segment=${encodeURIComponent(g.id)}">
         <span class="passage-nom">${echapper(g.nom)}<small>${g.type} · ${chiffresSegment(g)}</small></span>
         <span class="passage-temps">${chrono(p.dureeS)}${etoileVirtuelle(p)}${rangTexte(rang, tous.length)}</span>
-        <span class="passage-mesures">${mesuresPassage(p, profil.poidsKg)}</span></a>
+        <span class="passage-mesures">${mesuresPassage(p, poidsDe(profil, p.debut))}</span></a>
         <button class="btn secondaire petit" type="button" data-voir="${cle}" aria-expanded="${apercu.k === cle}">${apercu.k === cle ? 'Fermer' : 'Voir'}</button></div>
         ${apercu.k === cle ? htmlApercu() : ''}`;
     }).join('');
@@ -648,7 +649,7 @@ export async function afficherSegment(page, id, toast) {
         <a class="passage" href="#sortie=${encodeURIComponent(p.sortieId)}">
           <span class="passage-nom">${fmtDate.format(p.debut)}<small>${echapper(sorties.get(p.sortieId).nom || sorties.get(p.sortieId).nomSport)}</small></span>
           <span class="passage-temps">${chrono(p.dureeS)}${etoileVirtuelle(p)}${rangTexte(rangs.get(p), passages.length)}</span>
-          <span class="passage-mesures">${mesuresPassage(p, profil.poidsKg)}</span></a>`).join('')}</div>`
+          <span class="passage-mesures">${mesuresPassage(p, poidsDe(profil, p.debut))}</span></a>`).join('')}</div>`
         : '<p class="aide">Aucun passage trouvé.</p>'}
       <p class="bloc-note">Temps écoulé entre le départ et l'arrivée du segment, pauses comprises (comme Strava). Avec un point toutes les 8 s, l'heure de passage est calculée entre deux points.</p>
     </section>

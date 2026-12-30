@@ -13,6 +13,8 @@ import {
   avancementObjectif, TYPES_OBJECTIF, PERIODES_OBJECTIF, historiqueFtp, courbeObjectif, valeurCourbe, reperesPeriode,
 } from './stats.js';
 import { DUREES_EFFORTS_S, JOURS_ESTIMATION_FTP } from './analyse.js';
+import { htmlBlocPoids, installerBlocPoids, changerVuePoids } from './poids-ui.js';
+import { poidsDe, monteesRecords } from './poids.js';
 import { nombre, km, duree, echapper, majuscule, fmtDate, htmlRepli, suivreReplis } from './format.js';
 
 const NB_PERIODES = { semaine: 12, mois: 12, annee: 0 };
@@ -54,6 +56,8 @@ let edition = null; // objectif en cours de saisie : null, 'nouveau' ou son id
 
 const fmtJourMois = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
 
+const donneesObjectif = (profil) => ({ ftpW: profil.ftpW, pesees: profil.pesees, poidsKg: profil.poidsKg });
+
 function libelleObjectif(o, a) {
   if (o.periode === 'annee') return `${TYPES_OBJECTIF[o.type]} · ${new Date(a.debutMs).getFullYear()}`;
   if (o.periode === 'mois') return `${TYPES_OBJECTIF[o.type]} · ${fmtMoisLong.format(a.debutMs)}`;
@@ -68,7 +72,7 @@ function formulaireObjectif(o) {
     <label class="champ-ligne"><span>Période</span>
       <select name="periode">${Object.entries(PERIODES_OBJECTIF).map(([k, t]) => `<option value="${k}"${k === (o?.periode ?? 'annee') ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
     <label class="champ-ligne"><span>Valeur à atteindre (<span class="unite-objectif">${UNITES_OBJECTIF[type]}</span>)</span>
-      <input name="cible" type="number" inputmode="numeric" min="1" step="any" required value="${o?.cible ?? ''}"></label>
+      <input name="cible" type="number" inputmode="decimal" min="1" step="any" required value="${o?.cible ?? ''}"></label>
     <div class="synchro-actions">
       <button class="btn principal" type="submit">Enregistrer</button>
       <button class="btn secondaire" type="button" data-obj="annuler">Annuler</button>
@@ -84,8 +88,10 @@ function htmlCourbeObjectif(o, c, a) {
   const etat = etatAvancement(a);
   const valeurs = [...c.reel.map((p) => p.v), c.cible];
   // FTP : l'axe ne part pas de zéro (sinon la courbe est écrasée en haut)
-  const bas = o.type === 'ftp' ? Math.floor((Math.min(...c.reel.map((p) => p.v), c.objectif[0].v) * 0.95) / 10) * 10 : 0;
-  const haut = Math.max(...valeurs) * 1.04;
+  const poids = o.type === 'poids';
+  const bas = o.type === 'ftp' ? Math.floor((Math.min(...c.reel.map((p) => p.v), c.objectif[0].v) * 0.95) / 10) * 10
+    : poids ? Math.min(...valeurs, c.objectif[0].v) - 0.5 : 0;
+  const haut = poids ? Math.max(...valeurs, c.objectif[0].v) + 0.5 : Math.max(...valeurs) * 1.04;
   const x = (t) => ((t - c.debutMs) / (c.finMs - c.debutMs)) * 300;
   const y = (v) => 100 - ((v - bas) / (haut - bas || 1)) * 100;
   const trace = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(2)} ${y(p.v).toFixed(2)}`).join('');
@@ -103,7 +109,7 @@ function htmlCourbeObjectif(o, c, a) {
     hautReel = Math.min(100, Math.max(0, milieu + (reelEnBas ? 6 : -6)));
   }
   const tot = c.totaux;
-  const totaux = o.type === 'ftp' ? '' : [
+  const totaux = o.type === 'ftp' || poids ? '' : [
     `${nombre(tot.n)} ${OBJECTIFS_MUSCU.includes(o.type) ? 'séance' : 'sortie'}${tot.n > 1 ? 's' : ''}`,
     duree(tot.dureeS),
     !OBJECTIFS_MUSCU.includes(o.type) ? `${nombre(tot.distanceM / 1000, 1)} km` : '',
@@ -128,8 +134,8 @@ function htmlCourbeObjectif(o, c, a) {
 
 /** Résumé de la flèche : où on en est par rapport à la ligne à tenir */
 function resumeCourbe(o, a) {
-  if (a.fait >= a.cible) return 'objectif atteint';
-  if (a.ecart == null || Math.abs(a.ecart) < a.cible * 0.005) return 'pile dans le rythme';
+  if (a.atteint) return 'objectif atteint';
+  if (a.ecart == null || Math.abs(a.ecart) < a.tolerance) return 'pile dans le rythme';
   return `${valeurObjectif(o.type, Math.abs(a.ecart))} ${a.ecart > 0 ? 'd\'avance' : 'de retard'}`;
 }
 
@@ -138,7 +144,7 @@ function installerCourbesObjectifs(page, objectifs, toutes, profil, maintenantMs
   for (const graph of page.querySelectorAll('.objectif-graph')) {
     const o = objectifs.find((x) => x.id === graph.dataset.graph);
     if (!o) continue;
-    const c = courbeObjectif(o, sortiesObjectif(o.type, toutes), maintenantMs, { ftpW: profil.ftpW });
+    const c = courbeObjectif(o, sortiesObjectif(o.type, toutes), maintenantMs, donneesObjectif(profil));
     const position = graph.parentElement.querySelector('[data-position]');
     const curseur = graph.querySelector('.curseur');
     const placer = (clientX) => {
@@ -149,7 +155,7 @@ function installerCourbesObjectifs(page, objectifs, toutes, profil, maintenantMs
       curseur.style.left = `${(f * 100).toFixed(2)}%`;
       const attendu = valeurCourbe(c.objectif, t);
       const reel = valeurCourbe(c.reel, t);
-      position.textContent = `${fmtJourCourt.format(t)} · à avoir ${valeurObjectif(o.type, attendu)}${reel != null ? ` · réel ${valeurObjectif(o.type, reel)}` : ' · pas encore'}`;
+      position.textContent = `${fmtJourCourt.format(t)}${attendu != null ? ` · à avoir ${valeurObjectif(o.type, attendu)}` : ''}${reel != null ? ` · réel ${valeurObjectif(o.type, reel)}` : ' · pas encore'}`;
     };
     graph.addEventListener('pointerdown', (e) => placer(e.clientX));
     graph.addEventListener('pointermove', (e) => placer(e.clientX));
@@ -160,9 +166,9 @@ function blocObjectifs(objectifs, toutes, profil, maintenantMs) {
   const ordre = (o) => Object.keys(TYPES_OBJECTIF).indexOf(o.type) * 3 + Object.keys(PERIODES_OBJECTIF).indexOf(o.periode);
   const lignes = [...objectifs].sort((a, b) => ordre(a) - ordre(b)).map((o) => {
     if (edition === o.id) return formulaireObjectif(o);
-    const a = avancementObjectif(o, sortiesObjectif(o.type, toutes), maintenantMs, { ftpW: profil.ftpW });
+    const a = avancementObjectif(o, sortiesObjectif(o.type, toutes), maintenantMs, donneesObjectif(profil));
     const pct = Math.round(a.part * 100);
-    const atteint = a.fait >= a.cible;
+    const atteint = a.atteint;
     let detail;
     if (o.type === 'ftp') {
       detail = [
@@ -178,9 +184,13 @@ function blocObjectifs(objectifs, toutes, profil, maintenantMs) {
         : o.periode === 'semaine' || semaines < 1
           ? `${valeurObjectif(o.type, a.reste / Math.max(1, Math.ceil(a.joursRestants)))} par jour`
           : `${valeurObjectif(o.type, a.reste / semaines)} par semaine`;
-      const ecart = Math.abs(a.ecart) < a.cible * 0.005 ? 'Pile dans le rythme'
+      const ecart = Math.abs(a.ecart) < a.tolerance ? 'Pile dans le rythme'
         : `${a.ecart > 0 ? 'En avance' : 'En retard'} de ${valeurObjectif(o.type, Math.abs(a.ecart))}`;
       detail = `${ecart} · reste ${valeurObjectif(o.type, a.reste)}, soit ${rythme}`;
+      if (o.type === 'poids') {
+        if (!a.nbPesees) detail = 'Pèse-toi une première fois pour suivre cet objectif (bloc Poids, plus bas).';
+        else if (a.sens < 0 && a.reste / Math.max(semaines, 0.1) > 1) detail += '. Plus d\'un kilo par semaine, c\'est rapide : un objectif plus loin serait plus facile à tenir';
+      }
     } else detail = '';
     const fait = a.fait || o.type !== 'ftp' ? valeurObjectif(o.type, a.fait) : '–';
     return `<div class="objectif${atteint ? ' atteint' : ''}" data-id="${o.id}">
@@ -192,16 +202,16 @@ function blocObjectifs(objectifs, toutes, profil, maintenantMs) {
         </span>
       </div>
       <div class="objectif-cercle" role="img" aria-label="${fait} sur ${valeurObjectif(o.type, a.cible)}${a.attendu != null ? `, ${valeurObjectif(o.type, a.attendu)} prévus à ce jour` : ''}">
-        ${anneau(a.part, a.attendu != null ? a.attendu / a.cible : null, etatAvancement(a))}
+        ${anneau(a.part, a.partAttendue, etatAvancement(a))}
         <span class="objectif-centre"><b>${pct} %</b><small>${atteint ? 'atteint !' : 'de l\'objectif'}</small></span>
       </div>
       <ul class="objectif-legende">
-        <li><span class="puce fait ${etatAvancement(a)}"></span>${o.type === 'ftp' ? 'FTP estimée' : 'Fait'} : <b>${fait}</b></li>
+        <li><span class="puce fait ${etatAvancement(a)}"></span>${o.type === 'ftp' ? 'FTP estimée' : o.type === 'poids' ? 'Poids (moyenne 7 j)' : 'Fait'} : <b>${fait}</b></li>
         ${a.attendu != null ? `<li><span class="puce attendu"></span>Prévu à ce jour : <b>${valeurObjectif(o.type, a.attendu)}</b></li>` : ''}
         <li><span class="puce cible"></span>Objectif : <b>${valeurObjectif(o.type, a.cible)}</b></li>
       </ul>
       ${detail ? `<p class="objectif-detail">${detail}</p>` : ''}
-      ${htmlRepli(`obj-${o.id}`, 'Voir la progression', resumeCourbe(o, a), htmlCourbeObjectif(o, courbeObjectif(o, sortiesObjectif(o.type, toutes), maintenantMs, { ftpW: profil.ftpW }), a))}
+      ${htmlRepli(`obj-${o.id}`, 'Voir la progression', resumeCourbe(o, a), htmlCourbeObjectif(o, courbeObjectif(o, sortiesObjectif(o.type, toutes), maintenantMs, donneesObjectif(profil)), a))}
     </div>`;
   }).join('');
   return `<section class="carte bloc" id="bloc-objectifs">
@@ -504,7 +514,7 @@ function installerCurseurFtp(page, sorties, profil, maintenantMs) {
 
 // ---- Records -------------------------------------------------------------------------
 
-function blocRecords(sorties, maintenantMs, enCours, poidsKg) {
+function blocRecords(sorties, maintenantMs, enCours, profil) {
   const avecPuissance = sorties.filter((s) => s.puissanceMoyW);
   if (!avecPuissance.length) return '';
   const depuis = maintenantMs - JOURS_ESTIMATION_FTP * 86400000;
@@ -514,7 +524,7 @@ function blocRecords(sorties, maintenantMs, enCours, poidsKg) {
     const r = tousTemps[d];
     const rec = recents[d];
     return `<tr><th scope="row">${nom}</th>
-      <td><a href="#sortie=${encodeURIComponent(r.sortie.id)}"><b>${nombre(r.w)} W</b><small>${wKg(r.w, poidsKg) ? `${wKg(r.w, poidsKg)} W/kg · ` : ''}${fmtDate.format(r.sortie.debut)}</small></a></td>
+      <td><a href="#sortie=${encodeURIComponent(r.sortie.id)}"><b>${nombre(r.w)} W</b><small>${wKg(r.w, poidsDe(profil, r.sortie.debut)) ? `${wKg(r.w, poidsDe(profil, r.sortie.debut))} W/kg · ` : ''}${fmtDate.format(r.sortie.debut)}</small></a></td>
       <td>${rec ? `${nombre(rec.w)} W` : '–'}</td></tr>`;
   }).join('');
   const enW = (rec) => Object.fromEntries(Object.entries(rec).filter(([, r]) => r).map(([d, r]) => [d, r.w]));
@@ -577,6 +587,7 @@ export async function afficherProgres(page, options, maintenantMs = Date.now()) 
   let calcul = '';
   let objectifs = (await lireReglage('objectifs')) ?? [];
   const hausses = await lireHaussesFtp();
+  const montees = monteesRecords(await lireReglage('segments') ?? [], await lireReglage('passages') ?? []);
   edition = null;
   const rendre = () => {
     page.innerHTML = `
@@ -585,11 +596,13 @@ export async function afficherProgres(page, options, maintenantMs = Date.now()) 
     ${blocBilans(sorties, toutes, maintenantMs)}
     ${blocForme(toutes, profil, maintenantMs)}
     ${blocFtpHistorique(toutes, profil, hausses, maintenantMs)}
+    ${htmlBlocPoids(toutes, profil, montees, maintenantMs)}
     ${htmlBlocRecap(toutes, maintenantMs)}
     ${htmlBlocMontage()}
-    ${blocRecords(sorties, maintenantMs, calcul, profil.poidsKg)}`;
+    ${blocRecords(sorties, maintenantMs, calcul, profil)}`;
     installerCurseurForme(page, toutes, profil, maintenantMs);
     installerCurseurFtp(page, toutes, profil, maintenantMs);
+    installerBlocPoids(page, toutes, profil, montees, maintenantMs);
     if (etat.vue === 'courbes') installerCourbesAnnees(page, sorties, toutes, etat.metrique, maintenantMs);
     suivreReplis(page.querySelector('#bloc-objectifs'));
     installerCourbesObjectifs(page, objectifs, toutes, profil, maintenantMs);
@@ -650,6 +663,7 @@ export async function afficherProgres(page, options, maintenantMs = Date.now()) 
     if (seg) {
       const nom = seg.parentElement.dataset.segments;
       const v = seg.dataset.valeur;
+      if (changerVuePoids(nom, v)) { rendre(); return; }
       if (nom === 'type') { etat.type = v; etat.choix = null; }
       else if (nom === 'metrique') etat.metrique = v;
       else if (nom === 'vue') etat.vue = v;

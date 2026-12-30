@@ -3,20 +3,22 @@ import { lireReglage, ecrireReglage, toutesLesSorties, lireFichier, completerSor
 import { decoderFichier } from './fichier.js';
 import { pointsDetail, parSeconde, meilleursEfforts, estimerFtp, JOURS_ESTIMATION_FTP, VERSION_EFFORTS, puissanceNormalisee } from './analyse.js';
 import { distanceCompteeM } from './sortie.js';
+import { ajouterPesee, jourDe, poidsEstimation } from './poids.js';
 import { estimerPuissance, estimationPossible, VERSION_ESTIMATION } from './puissance-estimee.js';
 
 export const FTP_DEFAUT_W = 236; // valeur du BiNavi (zones_target) au 12 oct. 2026
 export const POIDS_DEFAUT_KG = 98; // donné par Cyril le 4 nov. 2026
 
-/** { ftpW, poidsKg, fcMaxBpm, fcMaxReglee } ; FC max par défaut : la plus haute relevée */
+/** { ftpW, poidsKg (dernière pesée ou valeur réglée), pesees, fcMaxBpm, fcMaxReglee } ; FC max par défaut : la plus haute relevée */
 export async function lireProfil(sorties = null) {
   const ftpW = (await lireReglage('ftpW')) ?? FTP_DEFAUT_W;
   const poidsKg = (await lireReglage('poidsKg')) ?? POIDS_DEFAUT_KG;
+  const pesees = await lirePesees();
   const fcReglee = await lireReglage('fcMaxBpm');
-  if (fcReglee) return { ftpW, poidsKg, fcMaxBpm: fcReglee, fcMaxReglee: true };
+  if (fcReglee) return { ftpW, poidsKg, pesees, fcMaxBpm: fcReglee, fcMaxReglee: true };
   const toutes = sorties ?? await toutesLesSorties();
   const fcMaxBpm = toutes.reduce((m, s) => Math.max(m, s.fcMax ?? 0), 0) || null;
-  return { ftpW, poidsKg, fcMaxBpm, fcMaxReglee: false };
+  return { ftpW, poidsKg, pesees, fcMaxBpm, fcMaxReglee: false };
 }
 
 export async function ecrireProfil({ ftpW, fcMaxBpm, poidsKg }) {
@@ -24,6 +26,28 @@ export async function ecrireProfil({ ftpW, fcMaxBpm, poidsKg }) {
   if (fcMaxBpm !== undefined) await ecrireReglage('fcMaxBpm', fcMaxBpm);
   if (poidsKg !== undefined) await ecrireReglage('poidsKg', poidsKg);
 }
+
+// ---- Pesées (réglage `pesees`, voir poids.js) -----------------------------------------
+
+export const lirePesees = async () => (await lireReglage('pesees')) ?? [];
+
+// Le poids réglé suit la dernière pesée ; celui du pilote (pression des pneus) aussi, s'il était le même
+async function ecrirePesees(pesees) {
+  await ecrireReglage('pesees', pesees);
+  const derniere = pesees.at(-1);
+  if (derniere) {
+    const avantKg = (await lireReglage('poidsKg')) ?? POIDS_DEFAUT_KG;
+    await ecrireReglage('poidsKg', derniere.kg);
+    const pression = await lireReglage('pression');
+    if (pression?.poidsPiloteKg === avantKg) await ecrireReglage('pression', { ...pression, poidsPiloteKg: derniere.kg });
+  }
+  // l'accueil, les puissances estimées et la sauvegarde suivent (app.js)
+  globalThis.document?.dispatchEvent(new CustomEvent('goatout:poids'));
+}
+
+/** Ajoute (ou remplace) la pesée d'un jour ; d'aujourd'hui par défaut */
+export const enregistrerPesee = async (kg, jour = jourDe(Date.now())) => ecrirePesees(ajouterPesee(await lirePesees(), jour, kg));
+export const supprimerPesee = async (jour) => ecrirePesees((await lirePesees()).filter((p) => p.j !== jour));
 
 /** « 2,4 W/kg » */
 export const wKg = (w, poidsKg) => (w && poidsKg ? (w / poidsKg).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : null);
@@ -100,27 +124,39 @@ export function resumerEstimation(pts, poidsKg) {
 export const estimationAJour = (s, poidsKg) => s.puissanceEstimee?.v === VERSION_ESTIMATION && s.puissanceEstimee.poidsKg === poidsKg;
 
 let estimationsEnCours = null;
+let estimationsARefaire = false; // demandé pendant un calcul (nouvelle pesée, import) : on repasse à la fin
 /**
  * Estime la puissance des sorties vélo sans capteur qui ne l'ont pas encore
  * (ou avec un ancien poids). En arrière-plan ; un seul calcul à la fois.
  */
 export function calculerEstimationsManquantes() {
-  if (!estimationsEnCours) {
+  if (estimationsEnCours) estimationsARefaire = true;
+  else {
     estimationsEnCours = (async () => {
-      const { poidsKg } = await lireProfil();
-      const aFaire = (await toutesLesSorties()).filter((s) => estimationPossible(s) && !estimationAJour(s, poidsKg));
-      for (const s of aFaire) {
-        const f = await lireFichier(s.id);
-        let est = null;
-        try {
-          if (f) est = resumerEstimation(pointsDetail((await decoderFichier(f, s.rognage)).records), poidsKg);
-        } catch (e) { console.warn('Estimation impossible', s.id, e); }
-        await completerSortie(s.id, () => ({ puissanceEstimee: est ?? { v: VERSION_ESTIMATION, poidsKg, moyW: null, normW: null } }));
-      }
-      return aFaire.length;
+      let total = 0;
+      do {
+        estimationsARefaire = false;
+        total += await passeEstimations();
+      } while (estimationsARefaire);
+      return total;
     })().finally(() => { estimationsEnCours = null; });
   }
   return estimationsEnCours;
+}
+
+async function passeEstimations() {
+  const profil = await lireProfil();
+  const aFaire = (await toutesLesSorties()).filter((s) => estimationPossible(s) && !estimationAJour(s, poidsEstimation(profil, s.debut)));
+  for (const s of aFaire) {
+    const poidsKg = poidsEstimation(profil, s.debut); // le poids de l'époque
+    const f = await lireFichier(s.id);
+    let est = null;
+    try {
+      if (f) est = resumerEstimation(pointsDetail((await decoderFichier(f, s.rognage)).records), poidsKg);
+    } catch (e) { console.warn('Estimation impossible', s.id, e); }
+    await completerSortie(s.id, () => ({ puissanceEstimee: est ?? { v: VERSION_ESTIMATION, poidsKg, moyW: null, normW: null } }));
+  }
+  return aFaire.length;
 }
 
 export async function calculerEffortsManquants(sorties, progression = () => {}) {
