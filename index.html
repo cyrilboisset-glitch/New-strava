@@ -12,6 +12,10 @@
   <link rel="apple-touch-icon" href="icons/icone-192.png">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/styles.css">
+  <script>/* style choisi, avant le premier affichage (voir js/apparence.js) */
+    try { const c = JSON.parse(localStorage.getItem('goatout-style')); if (c && c.theme) { const r = document.documentElement; r.dataset.style = c.cle; r.dataset.theme = c.theme; r.dataset.anim = c.anim; for (const n in c.v) r.style.setProperty(n, c.v[n]); } } catch (e) { /* style d'origine */ }
+  </script>
   <script src="vendor/jszip.min.js" defer></script>
   <script src="vendor/leaflet/leaflet.js" defer></script>
   <script type="module" src="js/app.js"></script>
@@ -23,6 +27,7 @@
     </button>
     <h1 class="titre" id="titre-page"><span class="logo-mot">GOAT<span class="out">out</span></span></h1>
     <div class="barre-actions accueil-seulement">
+      <button id="btn-style" class="icone-btn bouton-style" type="button" aria-label="Style de l'appli" title="Style de l'appli"><span aria-hidden="true">🎨</span></button>
       <!-- Activité : icône de l'activité choisie ; le menu ne montre que des icônes -->
       <div class="menu menu-activite">
         <button id="btn-activite" class="icone-btn bouton-activite" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu-activite" aria-label="Type d'activité" title="Type d'activité">
@@ -91,11 +96,15 @@
       <p class="accueil-sous">Tes sorties t'appartiennent.</p>
     </div>
 
+    <!-- Tableau animé du style choisi (rien avec le style d'origine) -->
+    <section id="scene-accueil" class="scene" hidden></section>
+
     <!-- Objectifs : anneaux à faire glisser (vélo et musculation) -->
     <section id="objectifs-accueil" class="objectifs-accueil" aria-label="Mes objectifs" hidden><div class="objectifs-rail" id="objectifs-rail"></div></section>
 
     <div id="liste"></div>
    </div>
+    <section id="scene-progres-hote" hidden><div id="scene-progres" class="scene" hidden></div></section>
     <div id="page-progres" class="page" hidden></div>
     <div id="page-detail" class="page" hidden></div>
     <div id="page-reglages" class="page" hidden></div>
