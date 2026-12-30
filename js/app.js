@@ -23,6 +23,7 @@ import { brancherCache } from './lieux.js';
 import { htmlMannequin, nettoyer as nettoyerMuscles, resumeMuscles } from './mannequin.js';
 import { iconeSport, iconeFamille } from './icones.js';
 import { htmlBandeauObjectifs } from './objectifs.js';
+import { htmlCartePoids, htmlRappelPoids, ouvrirPesee, reporterRappelPoids } from './poids-ui.js';
 import { nombre, km, duree, ilYA, majuscule, echapper, fmtJour, fmtHeure, fmtMois } from './format.js';
 import {
   importerFichiers, dossierPossible, selecteurFichiersPossible, choisirDansTelechargements, choisirDossier, dossierMemorise,
@@ -30,7 +31,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.39.33 · Aperçu des sorties rallongées';
+export const VERSION_APPLI = '0.41.0 · Suivi du poids';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
@@ -263,7 +264,8 @@ async function afficherBandeau() {
   const section = $('objectifs-accueil');
   const rail = $('objectifs-rail');
   if (!liste.toutes.length && !objectifs.length) { section.hidden = true; return; }
-  const html = htmlBandeauObjectifs(objectifs, liste.toutes, liste.profil, Date.now());
+  const html = htmlBandeauObjectifs(objectifs, liste.toutes, liste.profil, Date.now()) + htmlCartePoids(liste.profil);
+  { const r = $('rappel-poids'); r.innerHTML = await htmlRappelPoids(liste.profil); r.hidden = !r.innerHTML; }
   section.hidden = false;
   if (html === bandeauHtml) return;
   bandeauHtml = html;
@@ -436,6 +438,18 @@ $('btn-retrouver').addEventListener('click', () => retrouverEtRestaurer(toast));
 // Sauvegarde automatique dans un dossier : un peu après les changements, et une fois par jour à l'ouverture
 const majProtection = () => majBandeauProtection($('bandeau-protection'), toast, () => {}).catch((e) => console.warn('Protection', e));
 const planifierSauvegarde = () => planifierSauvegardeAuto(majProtection);
+
+// Poids : « Me peser » (accueil, rappel, Progrès), puis tout ce qui dépend du poids se met à jour
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-peser]')) ouvrirPesee({ toast }).catch((err) => toast(`Pesée impossible : ${err.message}`));
+  else if (e.target.closest('[data-peser-tard]')) reporterRappelPoids().then(() => afficherBandeau());
+});
+document.addEventListener('goatout:poids', () => {
+  planifierSauvegarde();
+  if (pageActuelle === 'sorties') rafraichirListe();
+  else if (pageActuelle === 'progres') montrerProgres().catch((e) => console.warn('Progrès', e));
+  calculerEstimationsManquantes().then((n) => { if (n && pageActuelle === 'sorties') rafraichirListe(); }).catch((e) => console.warn('Estimations', e));
+});
 
 // Avancement de l'analyse des segments dans le bandeau (sauf pendant un import)
 suivreRecherche((t) => { if (!occupe) progression(t); });
@@ -654,6 +668,17 @@ function sensNavigation(page, avant, retourForce) {
   return 'entree-fondu';
 }
 
+/** Dessine la page Progrès (aussi après une pesée, sans changer de position) */
+async function montrerProgres() {
+  const options = {
+    filtre,
+    changerFiltre: async (cle) => { await changerFiltre(cle); options.filtre = filtre; await afficherProgres(el.pageProgres, options); },
+  };
+  const y = window.scrollY;
+  await afficherProgres(el.pageProgres, options);
+  if (y) window.scrollTo(0, y);
+}
+
 async function router(options = {}) {
   const { page, id } = pageDepuisAdresse();
   const avant = pageActuelle;
@@ -741,12 +766,8 @@ async function afficherPage(page, id, avant, sens) {
   navigationInterne = false;
   if (page === 'progres') {
     window.scrollTo(0, 0);
-    const options = {
-      filtre,
-      changerFiltre: async (cle) => { await changerFiltre(cle); options.filtre = filtre; await afficherProgres(el.pageProgres, options); },
-    };
     animer(el.pageProgres, sens);
-    await afficherProgres(el.pageProgres, options);
+    await montrerProgres();
     remettreDefilement(defilement);
   } else if (page === 'traces') {
     window.scrollTo(0, 0);

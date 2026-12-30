@@ -1,7 +1,7 @@
 // Page Profil : FTP (avec estimation depuis les sorties), FC max,
 // sauvegarde des sorties et place utilisée.
 import {
-  lireProfil, ecrireProfil, estimerMaFtp, wKg, lireFtpAuto, ecrireFtpAuto, lireHaussesFtp, reglerFtpAuto,
+  lireProfil, ecrireProfil, enregistrerPesee, estimerMaFtp, wKg, lireFtpAuto, ecrireFtpAuto, lireHaussesFtp, reglerFtpAuto,
 } from './profil.js';
 import { afficherVelos } from './velos.js';
 import { creerSauvegarde, telecharger } from './sauvegarde.js';
@@ -55,7 +55,7 @@ export async function afficherReglages(page, toast) {
       <span>Poids</span>
       <span class="champ-saisie"><input id="champ-poids" type="number" inputmode="decimal" min="30" max="250" step="0.1" value="${profil.poidsKg ?? ''}"> kg</span>
     </label>
-    <p class="aide">Sert aux W/kg (records, meilleurs efforts).</p>
+    <p class="aide">Sert aux W/kg, à la puissance estimée et aux temps prévus. Le changer ici ajoute une pesée à la date du jour ; la courbe est dans Progrès, bloc Poids.</p>
     <button id="btn-estimer" class="btn secondaire" type="button">Estimer ma FTP depuis mes sorties</button>
     <div id="estimation" class="estimation" hidden></div>
     <dl class="sortie-details zones-reglages" id="zones-reglages">${tableauZones(profil.ftpW)}</dl>
@@ -187,7 +187,8 @@ export async function afficherReglages(page, toast) {
     if (fc !== null && !(fc >= 100 && fc <= 230)) { toast('FC max à vérifier : entre 100 et 230 bpm.'); champFc.focus(); return; }
     const poids = Math.round(Number(String(champPoids.value).replace(',', '.')) * 10) / 10;
     if (!(poids >= 30 && poids <= 250)) { toast('Poids à vérifier : entre 30 et 250 kg.'); champPoids.focus(); return; }
-    await ecrireProfil({ ftpW: ftp, fcMaxBpm: fc, poidsKg: poids });
+    await ecrireProfil({ ftpW: ftp, fcMaxBpm: fc });
+    if (poids !== (await lireProfil()).poidsKg) await enregistrerPesee(poids);
     toast(`Réglages enregistrés : FTP ${ftp} W, ${nombre(poids, poids % 1 ? 1 : 0)} kg${fc ? `, FC max ${fc} bpm` : ''}.`);
   });
 }

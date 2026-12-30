@@ -3,6 +3,7 @@
 // Proposé d'office du 1er janvier à la fin de février pour l'année qui vient de finir.
 import { familleSortie, distanceCompteeM, denivelePosCompteM } from './sortie.js';
 import { historiqueFtp } from './stats.js';
+import { bilanPoids } from './poids.js';
 
 const JOUR_MS = 86400000;
 export const EVEREST_M = 8849; // hauteur de l'Everest (mesure de 2020 : 8 848,86 m)
@@ -59,9 +60,9 @@ const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 's
 /**
  * Récapitulatif de l'année `annee`.
  * @param {object[]} toutes  toutes les sorties (celles d'avant servent à la FTP et à la comparaison)
- * @param {{recordsSegments?: Map<string, number>}} o  records de segments par sortie
+ * @param {{recordsSegments?: Map<string, number>, pesees?: object[]}} o  records de segments par sortie, pesées
  */
-export function bilanAnnee(toutes, annee, { recordsSegments = new Map() } = {}) {
+export function bilanAnnee(toutes, annee, { recordsSegments = new Map(), pesees = [] } = {}) {
   const debutMs = debutAnnee(annee);
   const finMs = debutAnnee(annee + 1);
   const liste = toutes.filter((s) => s.debut >= debutMs && s.debut < finMs).sort((a, b) => a.debut - b.debut);
@@ -133,6 +134,7 @@ export function bilanAnnee(toutes, annee, { recordsSegments = new Map() } = {}) 
     plusHaute: plusHaute && denivelePosCompteM(plusHaute) > 0 ? { sortie: plusHaute, deniveleM: denivelePosCompteM(plusHaute) } : null,
     plusLongueDuree: plusLongueDuree?.dureeChronoS ? { sortie: plusLongueDuree, dureeS: plusLongueDuree.dureeChronoS } : null,
     puissance, records, photos,
+    poids: bilanPoids(pesees, debutMs, finMs),
     everest: t.deniveleM / EVEREST_M,
     tourTerre: t.distanceM / TOUR_TERRE_M,
     precedente: avantListe.length ? totaux(avantListe) : null,
@@ -154,6 +156,7 @@ export function ecransRecap(b) {
   if (b.n >= 2) e.push('mois');
   if (b.plusLongue || b.plusHaute) e.push('exploits');
   if (b.puissance?.p20min || b.puissance?.p5s) e.push('puissance');
+  if (b.poids) e.push('poids');
   if (b.records > 0) e.push('records');
   if (b.photos.length) e.push('photos');
   e.push('fin');
