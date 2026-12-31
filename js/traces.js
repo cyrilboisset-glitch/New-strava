@@ -500,6 +500,8 @@ function installerCurseurProfil(page) {
   };
   zone.addEventListener('pointerdown', (e) => placer(e.clientX));
   zone.addEventListener('pointermove', (e) => placer(e.clientX));
+  // fin d'une lecture par l'animation : le point de la carte s'en va avec elle
+  zone.addEventListener('pointerleave', (e) => { if (e.lecture) { point?.remove(); point = null; } });
 }
 
 function montrerVue(page, mode) {

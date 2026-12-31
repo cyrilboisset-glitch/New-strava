@@ -44,6 +44,7 @@ export async function creerSauvegarde(progression = () => {}, { annee = null } =
       domicile: await lireReglage('domicile') ?? null,
       styleAppli: await lireReglage('styleAppli') ?? null,
       animations: await lireReglage('animations') ?? null,
+      animBlocs: await lireReglage('animBlocs') ?? null,
     },
     sorties: [],
     tracesCompletes: [],
@@ -108,7 +109,7 @@ export async function restaurerSauvegarde(zip, bilan, connues, progression = () 
   for (const t of index.tracesCompletes ?? []) {
     if (t?.id && (await lireReglage(`trace:${t.id}`)) == null) await ecrireReglage(`trace:${t.id}`, t);
   }
-  for (const cle of ['ftpW', 'fcMaxBpm', 'poidsKg', 'pesees', 'rappelPoids', 'velos', 'segments', 'passages', 'puissanceParcoursW', 'traces', 'objectifs', 'segmentsCompteur', 'ftpAuto', 'ftpHausses', 'pression', 'domicile', 'styleAppli', 'animations']) {
+  for (const cle of ['ftpW', 'fcMaxBpm', 'poidsKg', 'pesees', 'rappelPoids', 'velos', 'segments', 'passages', 'puissanceParcoursW', 'traces', 'objectifs', 'segmentsCompteur', 'ftpAuto', 'ftpHausses', 'pression', 'domicile', 'styleAppli', 'animations', 'animBlocs']) {
     if (index.reglages?.[cle] && (await lireReglage(cle)) == null) await ecrireReglage(cle, index.reglages[cle]);
   }
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('goatout:reglages')); // style de l'appli (apparence.js)

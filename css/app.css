@@ -1523,3 +1523,22 @@ body.rognage-ouvert { overflow: hidden; }
 .pesee-saisie input { width: 4.2ch; border: 0; border-bottom: 2px solid var(--ligne); background: none; color: var(--texte); text-align: right; font: 700 52px/1.1 var(--police-chiffres); }
 .pesee-saisie input:focus { outline: none; border-color: var(--accent-trait); }
 .pesee-pas { height: 56px; border: 1px solid var(--ligne); border-radius: 50%; background: var(--surface-2); font-size: 28px; line-height: 1; cursor: pointer; touch-action: manipulation; }
+
+/* ---- Animations des blocs de données : un point rond devant chaque titre ---- */
+.point-anim { -webkit-appearance: none; appearance: none; position: relative; z-index: 1; display: inline-grid; place-items: center; width: 44px; height: 44px; margin: -16px -7px -16px -15px; padding: 0; border: 0; background: none; color: inherit; vertical-align: middle; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.point-anim::before { content: ''; grid-area: 1 / 1; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid currentColor; border-radius: 50%; opacity: 0.6; transition: background-color 160ms ease, transform 160ms ease, opacity 160ms ease; }
+.point-anim[aria-checked="true"]::before { background: var(--avance); opacity: 1; }
+.point-anim[aria-checked="mixed"]::before { background: linear-gradient(90deg, var(--avance) 50%, transparent 50%); opacity: 1; }
+.point-anim:active::before { transform: scale(0.75); }
+.point-anim:focus-visible { outline: none; }
+.point-anim:focus-visible::before { outline: 2px solid var(--accent-trait); outline-offset: 3px; }
+.point-anim.joue::after { content: ''; grid-area: 1 / 1; width: 14px; height: 14px; border-radius: 50%; background: var(--avance); pointer-events: none; animation: point-bat 1.9s ease-out infinite; }
+@keyframes point-bat { from { transform: scale(1); opacity: 0.6; } 70%, to { transform: scale(2.3); opacity: 0; } }
+.anim-page { display: flex; align-items: center; width: fit-content; min-height: 44px; margin: 0 0 2px; padding: 0 8px 0 15px; font-size: 13px; font-weight: 600; color: var(--texte-2); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.anim-titre { margin: 2px 0 10px; font-size: 14px; font-weight: 600; color: var(--texte-2); }
+.anim-hote { position: relative; }
+.anim-toile { position: absolute; z-index: 2; pointer-events: none; max-width: none; }
+.anim-toile.sur-carte { z-index: 450; } /* au-dessus du tracé Leaflet, sous ses boutons */
+.anim-lecture :is(.curseur, .an-curseur) { opacity: 0; } /* la comète remplace le trait du doigt */
+.anim-bloc { display: inline-block; }
+@media (prefers-reduced-motion: reduce) { .point-anim.joue::after { animation: none; opacity: 0; } }

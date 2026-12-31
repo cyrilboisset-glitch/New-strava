@@ -5,6 +5,7 @@ import { verifierAuDemarrage } from './mise-a-jour.js';
 import { chargerApparence } from './apparence.js';
 import { majScenesAnnee, rejouerScene } from './scene-pages.js';
 import { installerMouvements, animerPage } from './mouvements.js';
+import { installerAnimations, majAnimations } from './anim-blocs.js';
 import { installerBoutonStyle } from './styles-ui.js';
 import { toutesLesSorties, lireReglage, ecrireReglage, viderPartages, versionBase, protegerStockage } from './db.js';
 import { familleSortie, estWorkoutVirtuel, distanceCompteeM, denivelePosCompteM, avecLeChien } from './sortie.js';
@@ -35,7 +36,7 @@ import {
 } from './import.js';
 
 
-export const VERSION_APPLI = '0.42.0 · 20 styles animés';
+export const VERSION_APPLI = '0.43.0 · blocs de données animés';
 
 // Noms de lieux (OpenStreetMap) gardés dans le réglage « lieux »
 brancherCache(() => lireReglage('lieux'), (c) => ecrireReglage('lieux', c));
@@ -726,6 +727,7 @@ function remettreDefilement(y) {
 async function afficherPage(page, id, avant, sens) {
   await dessinerPage(page, id, avant, sens);
   animerPage(sens === 'entree-gauche');
+  majAnimations();
   if (sens !== 'entree-gauche') rejouerScene(page === 'progres' ? 'progres' : 'accueil');
 }
 
@@ -828,6 +830,7 @@ async function demarrer() {
   await afficherListe();
   if (!location.hash) cascade(el.liste);
   installerMouvements();
+  installerAnimations({ toast }).catch((e) => console.warn('Animations', e));
 
   // Fichiers reçus par le menu Partager d'Android
   if (new URLSearchParams(location.search).has('partage')) {

@@ -39,8 +39,11 @@ let vus = new WeakSet();   // éléments déjà animés pendant cette visite
 let cles = new Set();      // blocs refaits par l'appli (même identifiant) : pas de nouvelle arrivée
 let rang = 0;
 
+// nombres en train de monter : jamais deux fois à la fois (le texte de départ serait faux)
+const enCompte = new WeakSet();
 /** Fait monter le premier nombre d'un texte, puis remet exactement le texte d'origine */
 export function compter(noeud, dureeMs = 750) {
+  if (!noeud || enCompte.has(noeud)) return false;
   const texte = noeud?.nodeType === 3 ? noeud.data : null;
   const m = texte?.match(/^([^\d]*)(\d[\d\u202f\u00a0 ]*)(,\d+)?([^\d]*)$/);
   if (!m) return false;
@@ -50,13 +53,14 @@ export function compter(noeud, dureeMs = 750) {
   if (!(but > 0)) return false;
   const debut = performance.now(); let ecrit = null;
   const pas = (ms) => {
-    if (!noeud.isConnected || (ecrit !== null && noeud.data !== ecrit)) return; // l'appli a changé le texte entre-temps
+    if (!noeud.isConnected || (ecrit !== null && noeud.data !== ecrit)) { enCompte.delete(noeud); return; } // l'appli a changé le texte entre-temps
     const k = Math.min(1, Math.max(0, (ms - debut) / dureeMs));
-    if (k === 1) { noeud.data = texte; return; }
+    if (k === 1) { noeud.data = texte; enCompte.delete(noeud); return; }
     ecrit = m[1] + (but * (1 - (1 - k) ** 3)).toLocaleString('fr-FR', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: brut.length > 3 }) + fin + m[4];
     noeud.data = ecrit;
     requestAnimationFrame(pas);
   };
+  enCompte.add(noeud);
   requestAnimationFrame(pas);
   return true;
 }

@@ -277,11 +277,15 @@ function installerCurseur(page, pts, axe, series, marqueur, vers3d) {
   const position = bloc.querySelector('.courbes-position');
   const courbes = [...bloc.querySelectorAll('.courbe')];
 
-  const placer = (clientX, zone) => {
+  // lecture : la courbe est parcourue par son animation, pas par le doigt (le point choisi pour créer un
+  // segment ne doit pas bouger)
+  const placer = (clientX, zone, lecture = false) => {
     const r = zone.getBoundingClientRect();
     const f = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
     const i = plusProche(xs, x0 + f * etendue);
+    const choisi = indexCurseur;
     placerIndex(i);
+    if (lecture) indexCurseur = choisi;
     vers3d?.(i);
   };
   const placerIndex = (i) => {
@@ -314,7 +318,7 @@ function installerCurseur(page, pts, axe, series, marqueur, vers3d) {
   for (const c of courbes) {
     const zone = c.querySelector('.courbe-zone');
     zone.addEventListener('pointerdown', (e) => placer(e.clientX, zone));
-    zone.addEventListener('pointermove', (e) => placer(e.clientX, zone));
+    zone.addEventListener('pointermove', (e) => placer(e.clientX, zone, e.lecture));
     zone.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { effacer(); vers3d?.(null); } });
   }
   return { placerIndex };
@@ -542,6 +546,13 @@ function pastillesPhotos(photos, ouvrir) {
   });
 }
 
+/** Rapports engagés du départ à l'arrivée, pour l'animation de la grille : [[plateau, pignon] …] */
+function sequenceRapports(pts, n = 400) {
+  const pas = Math.max(1, pts.length / n); const l = [];
+  for (let i = 0; i < pts.length; i += pas) { const p = pts[Math.floor(i)]; if (p.arriere != null) l.push([p.avant ?? null, p.arriere]); }
+  return l;
+}
+
 function creerCarte(div, pts, modeInitial = 'uni', ctx = {}) {
   const L = globalThis.L;
   const gps = pts.filter((p) => typeof p.lat === 'number');
@@ -557,6 +568,7 @@ function creerCarte(div, pts, modeInitial = 'uni', ctx = {}) {
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(carte);
+  div.parcoursAnime = { carte, ligne }; // pour l'animation de la carte
   const poly = L.polyline(ligne, { color: trait, weight: 4, opacity: 0.95 }).addTo(carte);
   // valeurs de la couleur : mêmes points que la ligne
   const idx = [];
@@ -900,7 +912,7 @@ export async function afficherDetail(page, id, toast = () => {}) {
   </div>` : ''}`;
 
   installerRenommer(page, s, d, nbRecords, toast);
-  { const blocT = page.querySelector('#bloc-transmission'); if (blocT) { suivreReplis(blocT); installerTransmission(blocT, transmission.r); } }
+  { const blocT = page.querySelector('#bloc-transmission'); if (blocT) { suivreReplis(blocT); installerTransmission(blocT, transmission.r); blocT.sequenceRapports = sequenceRapports(pts); } }
   installerReplisMemorises(page, replisEtat);
   { const blocCourse = page.querySelector('#bloc-course'); if (blocCourse) suivreReplis(blocCourse); }
   let marqueur = null;
