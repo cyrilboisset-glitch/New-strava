@@ -83,5 +83,5 @@ export function installerSceneSortie(hote, s, pts, profil, auDeplacement) {
   };
   poser();
   window.addEventListener('goatout:style', poser);
-  return { detruire: () => { window.removeEventListener('goatout:style', poser); scene?.detruire(); scene = null; }, placer: (i) => scene?.placer(part(pts[i])) };
+  return { detruire: () => { window.removeEventListener('goatout:style', poser); scene?.detruire(); scene = null; }, placer: (i) => { if (i != null) scene?.placer(part(pts[i])); } };
 }

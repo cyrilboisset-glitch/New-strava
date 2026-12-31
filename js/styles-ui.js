@@ -5,6 +5,7 @@ import { styleActuel, niveauChoisi, mouvementsCoupes, scenesVoulues, changerStyl
 import { SCENES, LARGEUR, dessinerScene } from './scenes.js';
 import { chargerPolices, creerScene } from './scene.js';
 import { donneesApercu } from './scene-pages.js';
+import { animerToutesLesPages } from './anim-blocs.js';
 import { lireReglage, ecrireReglage } from './db.js';
 import { echapper } from './format.js';
 
@@ -25,6 +26,9 @@ export function ouvrirStyles() {
       <div class="segments" id="styles-niveau">${NIVEAUX.map(([c, n]) => `<button type="button" data-niveau="${c}">${n}</button>`).join('')}</div>
       <p class="aide" id="styles-aide" aria-live="polite"></p>
       <label class="case"><input type="checkbox" id="styles-scenes"${scenesVoulues() ? ' checked' : ''}> Grands tableaux animés en haut des pages</label>
+      <p class="aide">Blocs de données (Progrès, sorties, segments…) : chacun a son point ○ devant le titre pour l'animer.</p>
+      <div class="synchro-actions"><button type="button" class="btn secondaire petit" data-points="oui">● Animer tous les blocs</button><button type="button" class="btn secondaire petit" data-points="non">○ Aucun</button></div>
+      <p class="aide" id="styles-points" role="status"></p>
     </fieldset>
     <div class="styles-grille">${STYLES.map(htmlTuile).join('')}</div>
   </div>`;
@@ -61,6 +65,7 @@ export function ouvrirStyles() {
   d.addEventListener('click', async (e) => {
     if (e.target === d || e.target.closest('[data-fermer]')) { fermer(); return; }
     const n = e.target.closest('[data-niveau]'); if (n) { await changerNiveau(n.dataset.niveau); marquer(); return; }
+    const pt = e.target.closest('[data-points]'); if (pt) { const oui = pt.dataset.points === 'oui'; await animerToutesLesPages(oui); d.querySelector('#styles-points').textContent = oui ? 'Tous les blocs de données sont animés.' : 'Plus aucun bloc animé.'; return; }
     const t = e.target.closest('.style-tuile');
     if (t) { const r = t.getBoundingClientRect(); await changerStyle(t.dataset.styleCle, { x: e.clientX || r.left + r.width / 2, y: e.clientY || r.top + r.height / 2 }); marquer(); }
   });

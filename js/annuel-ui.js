@@ -51,7 +51,7 @@ function htmlCumul(sorties, actives, courant, maintenantMs, grandeur) {
     const n = c.cumul.length;
     let d = '';
     c.cumul.forEach((v, j) => { if (v != null) d += `${d ? 'L' : 'M'}${((j / (n - 1)) * 300).toFixed(1)} ${(100 - (v / haut) * 100).toFixed(1)}`; });
-    return `<path class="an-ligne" style="--c:${couleur(c.annee, courant)}" d="${d}"/>`;
+    return `<path class="an-ligne" data-nom="${c.annee}" style="--c:${couleur(c.annee, courant)}" d="${d}"/>`;
   }).join('');
   const legende = courbes.map((c) => `<span class="an-leg" style="--c:${couleur(c.annee, courant)}"><i></i>${c.annee} · <b>${nombre(c.total, g.dec)} ${g.unite}</b></span>`).join('');
   return `
@@ -79,7 +79,7 @@ function htmlFtp(toutes, actives, courant, maintenantMs) {
       const n = p.serie.length;
       let d = '';
       p.serie.forEach((v, j) => { if (v != null) d += `${d ? 'L' : 'M'}${((j / (n - 1)) * 300).toFixed(1)} ${y(v).toFixed(1)}`; });
-      return `<path class="an-ligne" style="--c:${couleur(p.annee, courant)}" d="${d}"/>`;
+      return `<path class="an-ligne" data-nom="${p.annee}" style="--c:${couleur(p.annee, courant)}" d="${d}"/>`;
     }).join('');
     const legende = visibles.map((p) => `<span class="an-leg" style="--c:${couleur(p.annee, courant)}"><i></i>${p.annee} · <b>${nombre(p.moyenneW)} W</b> en moyenne</span>`).join('');
     graphique = `

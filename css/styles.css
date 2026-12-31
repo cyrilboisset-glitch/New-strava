@@ -230,3 +230,7 @@ html[data-sens="style"] .onglets { view-transition-name: none; }
 /* téléphone qui ne suit pas (mesuré par js/scene.js) : le décor s'arrête, les tableaux continuent */
 html[data-lent] body::before, html[data-lent] .logo-mot { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { html[data-style] *, html[data-style] body::before { animation: none !important; } }
+
+/* Points d'animation des blocs : lisibles sur les titres particuliers */
+html[data-style="hologramme"] .point-anim { color: var(--texte); }
+html[data-style="circuit"] .bloc-titre:has(> .point-anim)::before { display: none; }
